@@ -35,6 +35,13 @@ def test_demo_execution_never_observes_out_of_scope_fixture(tmp_path, monkeypatc
     )
     assert [host["address"] for host in observed] == ["192.168.56.10"]
 
+    service_observations = rows(
+        "SELECT * FROM service_observations WHERE assessment_id=? ORDER BY port",
+        (assessment["id"],),
+    )
+    assert [item["port"] for item in service_observations] == [22, 8080]
+    assert all(item["host"] == "192.168.56.10" for item in service_observations)
+
     event_titles = [
         event["title"]
         for event in rows(
@@ -115,3 +122,36 @@ def test_recovery_marks_interrupted_runs_needs_attention(tmp_path, monkeypatch):
         for row in rows("SELECT id,status FROM assessments")
     }
     assert statuses == {"interrupted-1": "needs_attention", "complete-1": "complete"}
+
+
+
+def test_service_observations_are_immutable(tmp_path, monkeypatch):
+    import sqlite3
+    import pytest
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "immutable-observations.db"))
+    init_db()
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            ("immutable-1", "Immutable", "Test evidence immutability", "127.0.0.1",
+             "complete", "demo", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+        db.execute(
+            """INSERT INTO service_observations
+               (id,assessment_id,host,port,protocol,state,service,product,version,extra,observed_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("obs-1", "immutable-1", "127.0.0.1", 80, "tcp", "open", "http",
+             "Test", "1.0", "", "2026-01-01T00:00:00+00:00"),
+        )
+
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        with connect() as db:
+            db.execute("UPDATE service_observations SET version='2.0' WHERE id='obs-1'")
+
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        with connect() as db:
+            db.execute("DELETE FROM service_observations WHERE id='obs-1'")
+
+    stored = rows("SELECT version FROM service_observations WHERE id='obs-1'")
+    assert stored == [{"version": "1.0"}]
