@@ -1,5 +1,28 @@
 import json
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+
+def _reference_link(title, url):
+    """Render untrusted reference metadata without allowing Markdown link injection."""
+    label = str(title or "Untitled reference")
+    label = label.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+    label = label.replace("\r", " ").replace("\n", " ")
+    try:
+        parsed = urlsplit(str(url or ""))
+        valid = (
+            parsed.scheme.lower() in {"http", "https"}
+            and bool(parsed.hostname)
+            and not parsed.username
+            and not parsed.password
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        return label
+    destination = str(url).replace("\\", "%5C").replace("(", "%28").replace(")", "%29")
+    destination = destination.replace("\r", "").replace("\n", "").replace(" ", "%20")
+    return f"[{label}]({destination})"
 
 
 def build_report(assessment, hosts, findings, events, observations=()):
@@ -105,7 +128,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
         lines.append(detail.get("note", "Unverified reference material."))
         for reference in detail.get("references", []):
             lines.append(
-                f"- [{reference.get('title') or 'Untitled reference'}]({reference.get('url')}) "
+                f"- {_reference_link(reference.get('title'), reference.get('url'))} "
                 f"— verification: {reference.get('verification_status', 'unverified')}; "
                 f"source category: {reference.get('source_category', 'legacy_unclassified')} ({reference.get('source_host', 'unknown host')}); "
                 f"relevance: {reference.get('relevance_status', 'legacy_unclassified')}; "
