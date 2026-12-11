@@ -11,7 +11,7 @@ from fastapi.templating import Jinja2Templates
 
 from .config import settings
 from .database import init_db, connect, rows, one
-from .models import AssessmentCreate, FindingCreate
+from .models import AssessmentCreate, FindingCreate, FindingDecision
 from .scope import parse_scope
 from .reporting import build_report
 from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments
@@ -206,6 +206,21 @@ async def add_finding(aid: str, payload: FindingCreate):
     if matched is None:
         raise HTTPException(422, "Finding service must match a recorded TCP service on the observed host.")
 
+    duplicate = one(
+        """SELECT id,status FROM findings
+           WHERE assessment_id=? AND lower(trim(host))=lower(trim(?))
+             AND lower(trim(service))=lower(trim(?))
+             AND lower(trim(title))=lower(trim(?))
+           LIMIT 1""",
+        (aid, payload.host, payload.service, payload.title),
+    )
+    if duplicate:
+        raise HTTPException(
+            409,
+            {"message": "A finding with the same assessment, host, service, and title already exists.",
+             "existing_finding_id": duplicate["id"], "existing_status": duplicate["status"]},
+        )
+
     fid = uuid.uuid4().hex[:10]
     with connect() as db:
         db.execute(
@@ -214,5 +229,42 @@ async def add_finding(aid: str, payload: FindingCreate):
              payload.service, payload.evidence, payload.confidence,
              payload.remediation, "needs_validation"),
         )
-    event(aid, "evidence", "Finding recorded", f"{payload.severity.upper()} · {payload.title} · marked needs_validation.")
+    event(
+        aid, "evidence", "Finding recorded",
+        json.dumps({
+            "finding_id": fid, "title": payload.title, "severity": payload.severity,
+            "host": payload.host, "service": payload.service,
+            "observed_port": matched.get("port"),
+            "observed_service": matched.get("service"),
+            "status": "needs_validation",
+        }, ensure_ascii=False),
+    )
     return {"id": fid, "status": "needs_validation"}
+
+
+@app.post("/api/assessments/{aid}/findings/{fid}/decision")
+async def decide_finding(aid: str, fid: str, payload: FindingDecision):
+    finding = one(
+        "SELECT * FROM findings WHERE id=? AND assessment_id=?",
+        (fid, aid),
+    )
+    if not finding:
+        raise HTTPException(404, "Finding not found in this assessment.")
+    if finding["status"] != "needs_validation":
+        raise HTTPException(409, f"Finding is already {finding['status']} and cannot be decided again.")
+
+    with connect() as db:
+        cursor = db.execute(
+            "UPDATE findings SET status=? WHERE id=? AND assessment_id=? AND status=?",
+            (payload.decision, fid, aid, "needs_validation"),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(409, "Finding state changed; reload before deciding.")
+    event(
+        aid, "evidence", f"Finding {payload.decision}",
+        json.dumps({
+            "finding_id": fid, "decision": payload.decision,
+            "reviewer_note": payload.note,
+        }, ensure_ascii=False),
+    )
+    return {"id": fid, "status": payload.decision}
