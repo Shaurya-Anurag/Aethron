@@ -43,6 +43,14 @@ Run the automated suite with branch coverage:
 python -m pytest --cov=app --cov-branch --cov-report=term-missing -q
 ```
 
+Run five live repeatability assessments against loopback only (start AETHRON on `127.0.0.1:8000` first):
+
+```bash
+python scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json
+```
+
+The runner has no target override, refuses non-loopback API URLs, and writes one JSON summary plus a Markdown report per completed assessment. It creates five new localhost assessments and performs real Nmap discovery; use it only when you are ready to run those local scans.
+
 Run the fixed deterministic policy regression suite and retain its JSON artifact:
 
 ```bash
@@ -122,6 +130,8 @@ app/
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
   evaluation.py    Deterministic policy evaluation CLI
+scripts/
+  validate_localhost.py  Loopback-only live repeatability runner
   templates/       console shell
   static/          visual system and client interactions
 examples/          sample scope
