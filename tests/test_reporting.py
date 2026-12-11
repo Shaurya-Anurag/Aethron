@@ -45,3 +45,20 @@ def test_report_distinguishes_all_finding_review_states():
     report = build_report(assessment, [], findings, [])
     assert "needs_validation: 1" in report
     assert "validated: 1" in report
+
+
+def test_report_includes_immutable_observation_details_for_findings():
+    assessment = {"name": "Evidence report", "status": "complete", "id": "evidence-report",
+                  "objective": "Show evidence provenance", "scope_text": "127.0.0.1"}
+    observations = [{"id": "obs-123", "host": "127.0.0.1", "port": 443, "protocol": "tcp",
+                     "state": "open", "service": "https", "product": "ExampleTLS",
+                     "version": "2.4", "observed_at": "2026-12-11T00:00:00+00:00"}]
+    findings = [{"id": "f-123", "title": "TLS review", "severity": "low", "host": "127.0.0.1",
+                 "service": "TCP/443", "confidence": "low", "status": "needs_validation",
+                 "observation_id": "obs-123", "evidence": "Captured service evidence.",
+                 "remediation": "Review configuration."}]
+    report = build_report(assessment, [], findings, [], observations)
+    assert "## Immutable service evidence" in report
+    assert "Observation `obs-123`" in report
+    assert "ExampleTLS 2.4" in report
+    assert "Source observation detail: 127.0.0.1 TCP/443" in report
