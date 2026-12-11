@@ -107,7 +107,9 @@ def build_report(assessment, hosts, findings, events, observations=()):
             lines.append(
                 f"- [{reference.get('title') or 'Untitled reference'}]({reference.get('url')}) "
                 f"— verification: {reference.get('verification_status', 'unverified')}; "
-                f"product term match: {reference.get('product_term_match', False)}; "
+                f"relevance: {reference.get('relevance_status', 'legacy_unclassified')}; "
+                f"product match: {reference.get('product_term_match', False)}; "
+                f"service match: {reference.get('service_term_match', False)}; "
                 f"exact version mentioned: {reference.get('exact_version_mentioned', False)}."
             )
 
