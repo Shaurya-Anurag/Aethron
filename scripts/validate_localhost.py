@@ -5,7 +5,6 @@ scope, polls the local AETHRON API, and writes machine-readable observations.
 """
 import argparse
 import hashlib
-import ipaddress
 import json
 import platform
 import shutil
@@ -87,6 +86,9 @@ def run_validation(api_base: str, runs: int = 5, timeout_seconds: int = 300, out
     health = _request(base_url, "/api/health")
     if health.get("service") != "AETHRON" or health.get("status") != "ok":
         raise RuntimeError("The loopback API did not identify itself as a healthy AETHRON instance.")
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
 
     results = []
     for index in range(1, runs + 1):
