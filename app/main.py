@@ -1,5 +1,6 @@
 import json
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +17,14 @@ from .reporting import build_report
 from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments
 
 BASE = Path(__file__).parent
-app = FastAPI(title="AETHRON", version="0.2.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    recover_interrupted_assessments()
+    yield
+
+
+app = FastAPI(title="AETHRON", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.filters["from_json"] = json.loads
@@ -32,12 +40,6 @@ def event(aid, kind, title, detail):
             "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
             (aid, now(), kind, title, detail),
         )
-
-
-@app.on_event("startup")
-def startup():
-    init_db()
-    recover_interrupted_assessments()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -176,6 +178,9 @@ async def report(aid: str):
 async def add_finding(aid: str, payload: FindingCreate):
     if not one("SELECT id FROM assessments WHERE id=?", (aid,)):
         raise HTTPException(404, "Assessment not found.")
+    assessment = one("SELECT scope_text FROM assessments WHERE id=?", (aid,))
+    if not parse_scope(assessment["scope_text"]).allows(payload.host):
+        raise HTTPException(422, "Finding host is outside the assessment's authorized scope.")
     host = one(
         "SELECT ports_json FROM hosts WHERE assessment_id=? AND address=?",
         (aid, payload.host),
