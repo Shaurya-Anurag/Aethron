@@ -153,6 +153,17 @@ async def assessment_events(aid: str, after: int = 0):
     )
 
 
+@app.get("/api/assessments/{aid}/observations")
+async def assessment_observations(aid: str):
+    if not one("SELECT id FROM assessments WHERE id=?", (aid,)):
+        raise HTTPException(404, "Assessment not found.")
+    return rows(
+        """SELECT * FROM service_observations
+           WHERE assessment_id=? ORDER BY rowid""",
+        (aid,),
+    )
+
+
 @app.get("/api/assessments/{aid}/hosts")
 async def assessment_hosts(aid: str):
     if not one("SELECT id FROM assessments WHERE id=?", (aid,)):
@@ -189,23 +200,19 @@ async def add_finding(aid: str, payload: FindingCreate):
     )
     if not host:
         raise HTTPException(422, "Finding host must match an observed host in this assessment.")
-    observed_services = {
-        str(port.get("port")): port
-        for port in json.loads(host["ports_json"])
-    }
-    matched = next(
-        (
-            port for port in observed_services.values()
-            if payload.service in {
-                port.get("service", ""),
-                f"TCP/{port.get('port')}",
-                f"{port.get('service', '')} (TCP/{port.get('port')})",
-            }
-        ),
-        None,
+    # Bind the finding to a durable observation, not merely the mutable latest-host snapshot.
+    matched = one(
+        """SELECT * FROM service_observations
+           WHERE assessment_id=? AND host=? AND lower(protocol)='tcp'
+             AND (lower(service)=lower(?) OR upper(?)='TCP/' || port)
+           ORDER BY rowid DESC LIMIT 1""",
+        (aid, payload.host, payload.service, payload.service),
     )
     if matched is None:
-        raise HTTPException(422, "Finding service must match a recorded TCP service on the observed host.")
+        raise HTTPException(
+            422,
+            "Finding service must match an immutable TCP service observation from this assessment.",
+        )
 
     duplicate = one(
         """SELECT id,status FROM findings
@@ -226,17 +233,25 @@ async def add_finding(aid: str, payload: FindingCreate):
     event_detail = json.dumps({
         "finding_id": fid, "title": payload.title, "severity": payload.severity,
         "host": payload.host, "service": payload.service,
-        "observed_port": matched.get("port"),
-        "observed_service": matched.get("service"),
+        "observation_id": matched["id"],
+        "observed_port": matched["port"],
+        "observed_protocol": matched["protocol"],
+        "observed_service": matched["service"],
+        "observed_product": matched["product"],
+        "observed_version": matched["version"],
+        "observed_at": matched["observed_at"],
         "status": "needs_validation",
     }, ensure_ascii=False)
     try:
         with connect() as db:
             db.execute(
-                "INSERT INTO findings VALUES(?,?,?,?,?,?,?,?,?,?)",
+                """INSERT INTO findings
+                   (id,assessment_id,title,severity,host,service,evidence,confidence,
+                    remediation,status,observation_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (fid, aid, payload.title, payload.severity, payload.host,
                  payload.service, payload.evidence, payload.confidence,
-                 payload.remediation, "needs_validation"),
+                 payload.remediation, "needs_validation", matched["id"]),
             )
             db.execute(
                 "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
