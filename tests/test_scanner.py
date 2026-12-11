@@ -79,3 +79,26 @@ def test_scanner_rejects_explicit_public_ip_even_when_listed_in_scope(monkeypatc
 
     with pytest.raises(ScannerError, match="not private, loopback, or link-local"):
         asyncio.run(discover("8.8.8.8", parse_scope("8.8.8.8")))
+
+
+@pytest.mark.parametrize("answers", [
+    [("8.8.8.8", 0)],
+    [("192.168.56.10", 0), ("192.168.56.11", 0)],
+])
+def test_hostname_resolution_rejects_public_or_ambiguous_results(monkeypatch, answers):
+    async def forbidden_create_subprocess_exec(*args, **kwargs):
+        raise AssertionError("Rejected DNS answers must never reach Nmap.")
+
+    monkeypatch.setattr(
+        "app.scanner.socket.getaddrinfo",
+        lambda *args, **kwargs: [
+            (None, None, None, None, answer) for answer in answers
+        ],
+    )
+    monkeypatch.setattr(
+        "app.scanner.asyncio.create_subprocess_exec",
+        forbidden_create_subprocess_exec,
+    )
+
+    with pytest.raises(ScannerError):
+        asyncio.run(discover("lab.internal", parse_scope("lab.internal")))
