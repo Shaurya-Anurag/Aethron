@@ -92,7 +92,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
     lines.extend([
         "",
         "## Retrieved defensive references",
-        "These are search results for analyst review, not verified vulnerabilities or proof that an installed version is affected.",
+        "These are search results for analyst review, not verified vulnerabilities or proof that an installed version is affected. Relevance checks apply only to the returned title and first 700 characters of result content. Source categories are conservative URL-pattern hints, not authenticated publisher identities or trust ratings.",
     ])
     if not research_events:
         lines.append("No external research references were retrieved.")
@@ -107,10 +107,11 @@ def build_report(assessment, hosts, findings, events, observations=()):
             lines.append(
                 f"- [{reference.get('title') or 'Untitled reference'}]({reference.get('url')}) "
                 f"— verification: {reference.get('verification_status', 'unverified')}; "
+                f"source category: {reference.get('source_category', 'legacy_unclassified')} ({reference.get('source_host', 'unknown host')}); "
                 f"relevance: {reference.get('relevance_status', 'legacy_unclassified')}; "
-                f"product match: {reference.get('product_term_match', False)}; "
-                f"service match: {reference.get('service_term_match', False)}; "
-                f"exact version mentioned: {reference.get('exact_version_mentioned', False)}."
+                f"product match in excerpt: {reference.get('product_term_match', False)}; "
+                f"service match in excerpt: {reference.get('service_term_match', False)}; "
+                f"version in returned excerpt: {reference.get('exact_version_in_returned_excerpt', reference.get('exact_version_mentioned', False))}."
             )
 
     lines.extend(["", "## Activity record"])
