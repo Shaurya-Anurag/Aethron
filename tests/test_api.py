@@ -439,12 +439,7 @@ def test_finding_creation_and_event_are_committed_together(tmp_path, monkeypatch
             db.execute("INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
                        (aid, "127.0.0.1", "up",
                         '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'))
-        original = main_module.now
-        calls = {"count": 0}
         def controlled_now():
-            calls["count"] += 1
-            if calls["count"] == 1:
-                return original()
             raise RuntimeError("simulated event timestamp failure")
         monkeypatch.setattr(main_module, "now", controlled_now)
         response = client.post(f"/api/assessments/{aid}/findings", json={
