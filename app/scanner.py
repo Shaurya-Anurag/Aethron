@@ -40,9 +40,7 @@ async def discover(target: str, scope: Scope):
         if not (address.is_private or address.is_loopback or address.is_link_local):
             raise ScannerError("Explicit IP target is not private, loopback, or link-local; live execution denied.")
         scan_target = str(address)
-    except ValueError as exc:
-        if isinstance(exc, ScannerError):
-            raise
+    except ValueError:
         # Pin the scanner to the address we validated to avoid a second DNS lookup by Nmap.
         scan_target = _resolve_lab_hostname(target)
 
