@@ -19,6 +19,28 @@ CREATE TABLE IF NOT EXISTS hosts (
  address TEXT NOT NULL, state TEXT NOT NULL, ports_json TEXT NOT NULL,
  UNIQUE(assessment_id,address), FOREIGN KEY(assessment_id) REFERENCES assessments(id)
 );
+CREATE TABLE IF NOT EXISTS service_observations (
+ id TEXT PRIMARY KEY,
+ assessment_id TEXT NOT NULL,
+ host TEXT NOT NULL,
+ port INTEGER NOT NULL,
+ protocol TEXT NOT NULL,
+ state TEXT NOT NULL,
+ service TEXT NOT NULL,
+ product TEXT NOT NULL,
+ version TEXT NOT NULL,
+ extra TEXT NOT NULL,
+ observed_at TEXT NOT NULL,
+ FOREIGN KEY(assessment_id) REFERENCES assessments(id)
+);
+CREATE INDEX IF NOT EXISTS idx_service_observations_lookup
+ ON service_observations(assessment_id, lower(host), port, lower(service));
+CREATE TRIGGER IF NOT EXISTS service_observations_no_update
+ BEFORE UPDATE ON service_observations
+ BEGIN SELECT RAISE(ABORT, 'service observations are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS service_observations_no_delete
+ BEFORE DELETE ON service_observations
+ BEGIN SELECT RAISE(ABORT, 'service observations are immutable'); END;
 CREATE TABLE IF NOT EXISTS findings (
  id TEXT PRIMARY KEY, assessment_id TEXT NOT NULL, title TEXT NOT NULL,
  severity TEXT NOT NULL, host TEXT NOT NULL, service TEXT NOT NULL,
@@ -43,7 +65,13 @@ def connect():
         db.close()
 
 def init_db():
-    with connect() as db: db.executescript(SCHEMA)
+    with connect() as db:
+        db.executescript(SCHEMA)
+        finding_columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
+        if "observation_id" not in finding_columns:
+            db.execute(
+                "ALTER TABLE findings ADD COLUMN observation_id TEXT REFERENCES service_observations(id)"
+            )
 
 def rows(query, params=()):
     with connect() as db: return [dict(r) for r in db.execute(query, params).fetchall()]
