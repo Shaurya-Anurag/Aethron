@@ -425,3 +425,58 @@ def test_finding_decision_cannot_cross_assessment_boundary(tmp_path, monkeypatch
             json={"decision": "validated", "note": "Attempted cross-assessment modification."},
         )
         assert response.status_code == 404
+
+
+def test_finding_creation_and_event_are_committed_together(tmp_path, monkeypatch):
+    from app.database import connect, rows
+    import app.main as main_module
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-finding.db"))
+    with TestClient(app) as client:
+        aid = client.post("/api/assessments", json={
+            "name": "Atomic evidence", "objective": "Keep finding and event consistent",
+            "scope_text": "127.0.0.1", "mode": "demo"}).json()["id"]
+        with connect() as db:
+            db.execute("INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                       (aid, "127.0.0.1", "up",
+                        '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'))
+        original = main_module.now
+        calls = {"count": 0}
+        def controlled_now():
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return original()
+            raise RuntimeError("simulated event timestamp failure")
+        monkeypatch.setattr(main_module, "now", controlled_now)
+        response = client.post(f"/api/assessments/{aid}/findings", json={
+            "title": "HTTP observation review", "severity": "low", "host": "127.0.0.1",
+            "service": "TCP/80", "evidence": "Observed HTTP service on TCP/80 during discovery.",
+            "confidence": "low", "remediation": "Confirm whether HTTP is expected in this environment."})
+        assert response.status_code == 500
+        assert rows("SELECT * FROM findings WHERE assessment_id=?", (aid,)) == []
+        assert rows("SELECT * FROM events WHERE assessment_id=? AND title='Finding recorded'", (aid,)) == []
+
+
+def test_finding_decision_and_audit_event_are_atomic(tmp_path, monkeypatch):
+    from app.database import connect, rows
+    import app.main as main_module
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-decision.db"))
+    with TestClient(app) as client:
+        aid = client.post("/api/assessments", json={
+            "name": "Atomic decision", "objective": "Keep decision and audit event consistent",
+            "scope_text": "127.0.0.1", "mode": "demo"}).json()["id"]
+        with connect() as db:
+            db.execute("INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                       (aid, "127.0.0.1", "up",
+                        '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'))
+        fid = client.post(f"/api/assessments/{aid}/findings", json={
+            "title": "Atomic decision target", "severity": "low", "host": "127.0.0.1",
+            "service": "TCP/80", "evidence": "Observed HTTP service on TCP/80 during discovery.",
+            "confidence": "low", "remediation": "Confirm whether HTTP is expected in this environment."}).json()["id"]
+        def fail_timestamp():
+            raise RuntimeError("simulated event persistence failure")
+        monkeypatch.setattr(main_module, "now", fail_timestamp)
+        response = client.post(f"/api/assessments/{aid}/findings/{fid}/decision", json={
+            "decision": "validated", "note": "Reviewed evidence and confirmed the recorded observation."})
+        assert response.status_code == 500
+        assert rows("SELECT status FROM findings WHERE id=?", (fid,))[0]["status"] == "needs_validation"
+        assert rows("SELECT * FROM events WHERE assessment_id=? AND title='Finding validated'", (aid,)) == []
