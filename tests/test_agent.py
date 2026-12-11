@@ -44,6 +44,32 @@ def test_stop_proposal_must_not_include_target():
         validate_proposal(proposal, ["127.0.0.1"], [])
 
 
+def test_premature_stop_is_overridden_with_next_authorized_target():
+    proposal = ActionProposal(
+        action="stop",
+        target=None,
+        rationale="The model incorrectly believes loopback is unauthorized.",
+    )
+
+    result = validate_proposal(proposal, ["127.0.0.1"], [])
+
+    assert result.action == "discover_services"
+    assert result.target == "127.0.0.1"
+    assert "Deterministic policy overrode premature stop" in result.rationale
+
+
+def test_stop_is_accepted_when_all_targets_are_inspected():
+    proposal = ActionProposal(action="stop", target=None, rationale="Complete.")
+
+    result = validate_proposal(
+        proposal,
+        ["127.0.0.1"],
+        [{"address": "127.0.0.1", "ports": []}],
+    )
+
+    assert result == proposal
+
+
 def test_model_request_uses_configured_timeout(monkeypatch):
     captured = {}
 
