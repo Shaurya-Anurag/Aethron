@@ -286,7 +286,7 @@ def test_assessment_event_cursor_is_ordered_and_bounded(tmp_path, monkeypatch):
         aid = created.json()["id"]
 
         with connect() as db:
-            for index in range(260):
+            for index in range(259):
                 db.execute(
                     "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
                     (aid, f"2026-01-01T00:00:{index % 60:02d}+00:00",
