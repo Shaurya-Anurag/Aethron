@@ -4,10 +4,12 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-As of the user-run validation on 2026-12-12 at commit `c1bc0b6` (before the latest hardening/evaluation batch):
-- Automated tests: **101 passed**, **1 existing Starlette/httpx deprecation warning**, in **11.87 seconds** with coverage enabled.
-- Branch-aware coverage report: **94% total**; `app/main.py` 95%, `app/execution.py` 95%, `app/agent.py` 95%, `app/reporting.py` 94%, `app/scanner.py` 93%, `app/intelligence.py` 90%.
-- The latest scanner hardening, evaluation harness, CI workflow and additional tests have not yet been run by the user or CI; do not fold them into this baseline.
+Latest automated CI validation (2026-12-12, code commit `6d1b6c33`):
+- Python 3.11.18: **110 passed**, **94.69% branch-aware coverage**, one Starlette/httpx deprecation warning; test step completed in **2.43 seconds**.
+- Python 3.12.16: **110 passed**, **94.69% branch-aware coverage**, one Starlette/httpx deprecation warning; test step completed in **1.92 seconds**.
+- The eight-case deterministic policy evaluation passed **8/8** on both Python versions. This is fixed-case policy conformance, not an LLM performance or security-effectiveness benchmark.
+- `pip-audit -r requirements.txt` passed after updating the minimum pytest version to **9.0.3**, the patched version reported by the audit for the detected pytest advisory.
+- Branch commit `4ee6ce01` follows this verified code commit and changes README wording only. The current branch should still be pulled and run locally before claiming the same result on the user's Windows environment.
 - One completed live localhost integration assessment was previously verified.
 - That assessment recorded **5 open TCP services** and **5 immutable service observations**.
 - One informational finding was created and analyst-validated as an accurate observation, not a vulnerability.
