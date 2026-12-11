@@ -23,7 +23,7 @@ def test_report_separates_research_references_from_findings():
     }]
     report = build_report(assessment, [], [], events)
 
-    assert "No validated findings have been recorded." in report
+    assert "No findings have been recorded." in report
     assert "Retrieved defensive references" in report
     assert "not verified vulnerabilities" in report
     assert "exact version mentioned: False" in report
