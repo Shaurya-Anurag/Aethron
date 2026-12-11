@@ -26,7 +26,7 @@ def test_report_separates_research_references_from_findings():
     assert "No findings have been recorded." in report
     assert "Retrieved defensive references" in report
     assert "not verified vulnerabilities" in report
-    assert "exact version mentioned: False" in report
+    assert "version in returned excerpt: False" in report
     assert "Activity record" in report
 
 
@@ -84,4 +84,3 @@ def test_report_explains_research_classification_and_excerpt_limits():
     assert "known_security_database_location (nvd.nist.gov)" in report
     assert "version in returned excerpt: True" in report
     assert "not verified vulnerabilities" in report
-}
