@@ -172,3 +172,12 @@ def test_version_claim_is_limited_to_returned_excerpt(monkeypatch):
     result = asyncio.run(remediation_research("http", "nginx", "1.24.0"))[0]
     assert result["exact_version_in_returned_excerpt"] is False
     assert result["content_excerpt_chars"] == 700
+
+
+def test_service_match_uses_token_boundaries_not_substrings(monkeypatch):
+    _mock_client(monkeypatch, [
+        {"title": "httpd hardening", "url": "https://example.test/httpd",
+         "content": "Guidance for httpd deployments."},
+    ])
+    results = asyncio.run(remediation_research("http", "nginx", ""))
+    assert results[0]["service_term_match"] is False
