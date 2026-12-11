@@ -6,6 +6,7 @@ needs_attention on restart rather than silently treated as successful.
 """
 import asyncio
 import json
+import uuid
 
 from .config import settings
 from .database import connect, rows
@@ -36,11 +37,30 @@ async def _run_worker(assessment: dict):
         _event(aid, kind, title, detail)
 
     async def save_host(result):
+        # Keep the host's latest inventory for the UI, but append immutable
+        # per-service observations for evidence provenance.
         with connect() as db:
             db.execute(
-                "INSERT OR REPLACE INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                """INSERT INTO hosts(assessment_id,address,state,ports_json)
+                   VALUES(?,?,?,?)
+                   ON CONFLICT(assessment_id,address) DO UPDATE SET
+                     state=excluded.state, ports_json=excluded.ports_json""",
                 (aid, result["address"], result["state"], json.dumps(result["ports"])),
             )
+            observed_at = _now()
+            for service in result["ports"]:
+                db.execute(
+                    """INSERT INTO service_observations
+                       (id,assessment_id,host,port,protocol,state,service,product,version,extra,observed_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        uuid.uuid4().hex, aid, result["address"],
+                        int(service["port"]), service.get("protocol", "tcp"),
+                        service.get("state", "open"), service.get("service", "unknown"),
+                        service.get("product", ""), service.get("version", ""),
+                        service.get("extra", ""), observed_at,
+                    ),
+                )
 
     try:
         if assessment["mode"] == "demo":
