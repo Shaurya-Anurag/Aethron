@@ -9,7 +9,7 @@ Latest automated CI validation (2026-12-12, code commit `27ca3198`):
 - Python 3.12.16: **118 passed**, **94.69% branch-aware coverage**, one Starlette/httpx deprecation warning; test step completed in **2.80 seconds**.
 - The eight-case deterministic policy evaluation passed **8/8** on both Python versions. This is fixed-case policy conformance, not an LLM performance or security-effectiveness benchmark.
 - `pip-audit -r requirements.txt` passed after updating the minimum pytest version to **9.0.3**, the patched version reported by the audit for the detected pytest advisory.
-- CI also compiled and tested the loopback-only live repeatability runner. The subsequent branch commits only correct documentation and remove an unused import. The current branch should still be pulled and run locally before claiming the same result on the user's Windows environment.
+- CI also compiled and tested the loopback-only live repeatability runner. The subsequent branch adds timeout cancellation to the repeatability runner and a regression test for that path; these final changes await the next CI run. Pull and run the current branch locally before claiming the same result on Windows.
 - One completed live localhost integration assessment was previously verified.
 - That assessment recorded **5 open TCP services** and **5 immutable service observations**.
 - One informational finding was created and analyst-validated as an accurate observation, not a vulnerability.
