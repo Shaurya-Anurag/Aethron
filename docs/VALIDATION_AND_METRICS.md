@@ -21,6 +21,10 @@ These values are environment-specific and should be refreshed before a final rel
 
 Run `python -m app.evaluation --output artifacts/policy-evaluation.json` to execute the fixed policy case suite and write a machine-readable result. The suite covers an authorized proposal, out-of-inventory target, unsupported action, repeated target with remaining scope, repeated target after scope exhaustion, premature stop, valid stop, and stop-with-target rejection. Its pass rate measures conformance to those eight defined cases only. It is not an LLM benchmark, vulnerability detection metric, or proof of general security. The CI workflow runs this evaluator and uploads the JSON artifact.
 
+## Localhost repeatability runner
+
+The repository includes `scripts/validate_localhost.py`. It is a manual validation utility, not part of CI. It accepts only `http://127.0.0.1` or `http://localhost` as the API origin and always creates live assessments scoped to `127.0.0.1`; it has no arbitrary target parameter. Run five repetitions with `python scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json`. The artifact records assessment IDs, terminal states, elapsed durations, normalized immutable service inventories, report hashes, median duration, and exact-inventory repeatability across successful runs. Preserve the JSON and generated Markdown reports. Run against an unchanged local service configuration; interpret the result only as repeatability on that host during that observation window.
+
 ## Metrics to collect
 
 | Metric | Definition | Evidence |
