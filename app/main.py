@@ -184,6 +184,7 @@ async def report(aid: str):
         rows("SELECT * FROM hosts WHERE assessment_id=?", (aid,)),
         rows("SELECT * FROM findings WHERE assessment_id=?", (aid,)),
         rows("SELECT * FROM events WHERE assessment_id=? ORDER BY id", (aid,)),
+        rows("SELECT * FROM service_observations WHERE assessment_id=? ORDER BY rowid", (aid,)),
     )
 
 
@@ -194,16 +195,13 @@ async def add_finding(aid: str, payload: FindingCreate):
     assessment = one("SELECT scope_text FROM assessments WHERE id=?", (aid,))
     if not parse_scope(assessment["scope_text"]).allows(payload.host):
         raise HTTPException(422, "Finding host is outside the assessment's authorized scope.")
-    host = one(
-        "SELECT ports_json FROM hosts WHERE assessment_id=? AND address=?",
-        (aid, payload.host),
-    )
-    if not host:
-        raise HTTPException(422, "Finding host must match an observed host in this assessment.")
-    # Bind the finding to a durable observation, not merely the mutable latest-host snapshot.
+    # Immutable observations are the evidence source of truth. Do not require the
+    # mutable latest-host snapshot: a later scan may replace that snapshot while
+    # historical observations must remain usable for review.
     matched = one(
         """SELECT * FROM service_observations
-           WHERE assessment_id=? AND host=? AND lower(protocol)='tcp'
+           WHERE assessment_id=? AND lower(trim(host))=lower(trim(?))
+             AND lower(protocol)='tcp'
              AND (lower(service)=lower(?) OR upper(?)='TCP/' || port)
            ORDER BY rowid DESC LIMIT 1""",
         (aid, payload.host, payload.service, payload.service),
