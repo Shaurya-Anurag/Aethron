@@ -41,7 +41,13 @@ def build_report(assessment, hosts, findings, events):
 
     lines.extend(["", "## Findings"])
     if not findings:
-        lines.append("No validated findings have been recorded.")
+        lines.append("No findings have been recorded.")
+    status_counts = {}
+    for finding in findings:
+        status_counts[finding["status"]] = status_counts.get(finding["status"], 0) + 1
+    lines.append("**Review status counts:** " + ", ".join(
+        f"{status}: {count}" for status, count in sorted(status_counts.items())
+    ))
     for finding in findings:
         lines.extend([
             f"### [{finding['severity'].upper()}] {finding['title']}",
