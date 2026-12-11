@@ -431,7 +431,7 @@ def test_finding_creation_and_event_are_committed_together(tmp_path, monkeypatch
     from app.database import connect, rows
     import app.main as main_module
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-finding.db"))
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         aid = client.post("/api/assessments", json={
             "name": "Atomic evidence", "objective": "Keep finding and event consistent",
             "scope_text": "127.0.0.1", "mode": "demo"}).json()["id"]
@@ -455,7 +455,7 @@ def test_finding_decision_and_audit_event_are_atomic(tmp_path, monkeypatch):
     from app.database import connect, rows
     import app.main as main_module
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-decision.db"))
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         aid = client.post("/api/assessments", json={
             "name": "Atomic decision", "objective": "Keep decision and audit event consistent",
             "scope_text": "127.0.0.1", "mode": "demo"}).json()["id"]
