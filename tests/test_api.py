@@ -4,6 +4,16 @@ from app.config import settings
 from app.main import app
 
 
+def _insert_observation(db, aid, port, service):
+    db.execute(
+        """INSERT INTO service_observations
+           (id,assessment_id,host,port,protocol,state,service,product,version,extra,observed_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        (f"obs-{aid}-{port}", aid, "127.0.0.1", port, "tcp", "open",
+         service, "Test", "1.0", "", "2026-12-11T00:00:00+00:00"),
+    )
+
+
 def test_health_and_assessment_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "test.db"))
 
@@ -75,6 +85,7 @@ def test_finding_requires_observed_host_and_service(tmp_path, monkeypatch):
                 (aid, "127.0.0.1", "up",
                  '[{"port":80,"protocol":"tcp","state":"open","service":"http","product":"Test","version":"1.0"}]'),
             )
+            _insert_observation(db, aid, 80, "http")
 
         payload = {
             "title": "Potential insecure HTTP configuration",
@@ -325,6 +336,7 @@ def test_duplicate_finding_is_rejected_with_existing_record_reference(tmp_path, 
                 (aid, "127.0.0.1", "up",
                  '[{"port":443,"protocol":"tcp","state":"open","service":"https"}]'),
             )
+            _insert_observation(db, aid, 443, "https")
         payload = {
             "title": "TLS configuration requires review",
             "severity": "low",
@@ -365,6 +377,7 @@ def test_finding_decision_requires_note_and_is_one_way(tmp_path, monkeypatch):
                 (aid, "127.0.0.1", "up",
                  '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'),
             )
+            _insert_observation(db, aid, 80, "http")
         finding = client.post(
             f"/api/assessments/{aid}/findings",
             json={
