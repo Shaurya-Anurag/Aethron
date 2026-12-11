@@ -4,7 +4,7 @@ import pytest
 
 from app.config import settings
 from app.scope import parse_scope
-from app.scanner import discover
+from app.scanner import ScannerError, discover
 
 
 def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
@@ -77,5 +77,5 @@ def test_scanner_rejects_explicit_public_ip_even_when_listed_in_scope(monkeypatc
         forbidden_create_subprocess_exec,
     )
 
-    with pytest.raises(Exception, match="not private, loopback, or link-local"):
+    with pytest.raises(ScannerError, match="not private, loopback, or link-local"):
         asyncio.run(discover("8.8.8.8", parse_scope("8.8.8.8")))
