@@ -52,6 +52,7 @@ def build_report(assessment, hosts, findings, events):
         lines.extend([
             f"### [{finding['severity'].upper()}] {finding['title']}",
             f"- Finding ID: `{finding['id']}`",
+            f"- Source observation ID: `{finding.get('observation_id') or 'legacy / unavailable'}`",
             f"- Host: {finding['host']}",
             f"- Service: {finding['service']}",
             f"- Confidence: {finding['confidence']}",
