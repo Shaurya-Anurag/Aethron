@@ -302,3 +302,126 @@ def test_assessment_event_cursor_is_ordered_and_bounded(tmp_path, monkeypatch):
         assert second_page.status_code == 200
         assert len(second_page.json()) == 10
         assert second_page.json()[0]["id"] > last_id
+
+
+def test_duplicate_finding_is_rejected_with_existing_record_reference(tmp_path, monkeypatch):
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "duplicate-finding.db"))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Duplicate guard",
+                "objective": "Prevent duplicate finding records",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+        with connect() as db:
+            db.execute(
+                "INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                (aid, "127.0.0.1", "up",
+                 '[{"port":443,"protocol":"tcp","state":"open","service":"https"}]'),
+            )
+        payload = {
+            "title": "TLS configuration requires review",
+            "severity": "low",
+            "host": "127.0.0.1",
+            "service": "TCP/443",
+            "evidence": "Observed HTTPS service on TCP/443 during the assessment.",
+            "confidence": "low",
+            "remediation": "Review the TLS configuration and verify supported protocols.",
+        }
+        first = client.post(f"/api/assessments/{aid}/findings", json=payload)
+        assert first.status_code == 200
+        duplicate = client.post(
+            f"/api/assessments/{aid}/findings",
+            json={**payload, "title": " tls configuration requires review "},
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["existing_finding_id"] == first.json()["id"]
+
+
+def test_finding_decision_requires_note_and_is_one_way(tmp_path, monkeypatch):
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "finding-decision.db"))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Decision workflow",
+                "objective": "Exercise finding validation decisions",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+        with connect() as db:
+            db.execute(
+                "INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                (aid, "127.0.0.1", "up",
+                 '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'),
+            )
+        finding = client.post(
+            f"/api/assessments/{aid}/findings",
+            json={
+                "title": "HTTP service needs review",
+                "severity": "informational",
+                "host": "127.0.0.1",
+                "service": "TCP/80",
+                "evidence": "Observed HTTP service on TCP/80 during discovery.",
+                "confidence": "low",
+                "remediation": "Confirm whether cleartext HTTP is intended in this lab.",
+            },
+        ).json()
+        fid = finding["id"]
+
+        missing_note = client.post(
+            f"/api/assessments/{aid}/findings/{fid}/decision",
+            json={"decision": "validated", "note": "short"},
+        )
+        assert missing_note.status_code == 422
+
+        decided = client.post(
+            f"/api/assessments/{aid}/findings/{fid}/decision",
+            json={"decision": "validated", "note": "Confirmed against the captured service evidence."},
+        )
+        assert decided.status_code == 200
+        assert decided.json()["status"] == "validated"
+
+        repeated = client.post(
+            f"/api/assessments/{aid}/findings/{fid}/decision",
+            json={"decision": "rejected", "note": "This is a later contradictory decision."},
+        )
+        assert repeated.status_code == 409
+
+        detail = client.get(f"/api/assessments/{aid}").json()
+        stored = next(item for item in detail["findings"] if item["id"] == fid)
+        assert stored["status"] == "validated"
+        decision_events = [item for item in detail["events"] if item["title"] == "Finding validated"]
+        assert len(decision_events) == 1
+        assert "Confirmed against the captured service evidence." in decision_events[0]["detail"]
+
+
+def test_finding_decision_cannot_cross_assessment_boundary(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "finding-boundary.db"))
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/assessments",
+            json={"name": "Assessment one", "objective": "Create first assessment record",
+                  "scope_text": "127.0.0.1", "mode": "demo"},
+        ).json()["id"]
+        second = client.post(
+            "/api/assessments",
+            json={"name": "Assessment two", "objective": "Create second assessment record",
+                  "scope_text": "127.0.0.1", "mode": "demo"},
+        ).json()["id"]
+
+        response = client.post(
+            f"/api/assessments/{second}/findings/not-a-real-finding/decision",
+            json={"decision": "validated", "note": "Attempted cross-assessment modification."},
+        )
+        assert response.status_code == 404
