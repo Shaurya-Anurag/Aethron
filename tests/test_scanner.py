@@ -66,3 +66,16 @@ def test_scanner_rejects_out_of_scope_before_starting_process(monkeypatch):
 
     with pytest.raises(PermissionError):
         asyncio.run(discover("127.0.0.2", parse_scope("127.0.0.1")))
+
+
+def test_scanner_rejects_explicit_public_ip_even_when_listed_in_scope(monkeypatch):
+    async def forbidden_create_subprocess_exec(*args, **kwargs):
+        raise AssertionError("A public target must be rejected before subprocess creation.")
+
+    monkeypatch.setattr(
+        "app.scanner.asyncio.create_subprocess_exec",
+        forbidden_create_subprocess_exec,
+    )
+
+    with pytest.raises(Exception, match="not private, loopback, or link-local"):
+        asyncio.run(discover("8.8.8.8", parse_scope("8.8.8.8")))
