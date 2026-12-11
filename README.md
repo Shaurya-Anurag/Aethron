@@ -7,8 +7,8 @@ AETHRON is an isolated-lab autonomous security assessment prototype built around
 - Editorial, oxblood-themed assessment console (Bodoni Moda / Manrope / IBM Plex Mono / Cormorant Garamond).
 - FastAPI service with SQLite persistence for assessments, events, hosts, services, and findings.
 - Asynchronous in-process assessment worker with persisted lifecycle states, operator cancellation, event polling, and fail-closed recovery of interrupted runs.
-- JSON API for assessment detail, event stream polling, host inventory, health checks, cancellation, and report export.
-- Scope-file parser for IPv4 addresses, CIDRs, and explicit hostnames; every requested target is checked before execution.
+- JSON API for assessment detail, event pagination, host inventory, immutable service observations, finding creation/review, health checks, cancellation, and report export.
+- Scope-file parser for IPv4 addresses, CIDRs, and explicit hostnames; every requested target is checked before execution. Live scanner execution additionally rejects explicitly supplied public IP addresses and pins a single validated local/private DNS result.
 - Nmap TCP connect/service discovery adapter. No arbitrary shell tool, exploit payloads, credential attacks, or out-of-scope pivoting.
 - Agent loop that observes discovery output, asks Bifrost for a constrained next-step proposal, validates the action and target deterministically, rejects repeated targets, and executes only approved actions.
 - Configurable Bifrost request timeout for slower local inference deployments.
@@ -62,6 +62,9 @@ Useful endpoints:
 - `GET /api/assessments/{id}`
 - `GET /api/assessments/{id}/events?after=0`
 - `GET /api/assessments/{id}/hosts`
+- `GET /api/assessments/{id}/observations`
+- `POST /api/assessments/{id}/findings`
+- `POST /api/assessments/{id}/findings/{finding_id}/decision`
 - `POST /api/assessments/{id}/cancel`
 - `GET /api/assessments/{id}/report`
 
@@ -80,7 +83,15 @@ Useful endpoints:
 
 ## Verified validation baseline
 
-The latest locally reported automated test run completed with **58 passed, 1 existing Starlette/httpx deprecation warning, in 8.50 seconds**. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability. See the metrics protocol for context and rules governing future quantitative claims.
+As of the user-run validation on 2026-12-12 at commit `c1bc0b6` (before the latest hardening/evaluation batch): **101 tests passed**, **94% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability. These are local results, not yet a CI result for the current branch head.
+
+Run the fixed deterministic policy evaluation suite with:
+
+```bash
+python -m app.evaluation --output artifacts/policy-evaluation.json
+```
+
+This finite regression suite measures policy-validator conformance only. It does not measure LLM quality, vulnerability detection accuracy, or general security effectiveness.
 
 ## Project layout
 ```text
