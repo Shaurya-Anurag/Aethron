@@ -98,7 +98,7 @@ def test_report_escapes_untrusted_reference_markdown_and_rejects_unsafe_links():
         ]})
     }]
     report = build_report(assessment, [], [], events)
-    assert r"Bad ](https://evil.test) title" in report
+    assert r"Bad \\](https://evil.test) title" in report
     assert "https://good.test/path_%28x%29" in report
     assert "[Unsafe scheme](javascript:" not in report
     assert "[Credential URL](https://user:pass@" not in report
