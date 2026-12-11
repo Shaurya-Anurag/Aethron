@@ -11,6 +11,7 @@ import shutil
 import statistics
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -116,6 +117,22 @@ def run_validation(api_base: str, runs: int = 5, timeout_seconds: int = 300, out
         else:
             state = "timeout"
 
+        cancellation_result = None
+        if state == "timeout":
+            try:
+                cancellation_result = _request(
+                    base_url, f"/api/assessments/{aid}/cancel", method="POST"
+                )
+            except urllib.error.HTTPError as exc:
+                cancellation_result = {"request_failed": True, "http_status": exc.code}
+            cancellation_deadline = time.monotonic() + 10
+            while time.monotonic() < cancellation_deadline:
+                detail = _request(base_url, f"/api/assessments/{aid}")
+                if detail["assessment"]["status"] in TERMINAL_STATES:
+                    state = detail["assessment"]["status"]
+                    break
+                time.sleep(0.5)
+
         elapsed = round(time.monotonic() - started, 3)
         if state == "complete":
             observations = _request(base_url, f"/api/assessments/{aid}/observations")
@@ -138,6 +155,7 @@ def run_validation(api_base: str, runs: int = 5, timeout_seconds: int = 300, out
             "run": index,
             "assessment_id": aid,
             "status": state,
+            "cancellation_result": cancellation_result,
             "duration_seconds": elapsed,
             "observation_count": len(observations),
             "inventory": inventory,
