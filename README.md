@@ -6,9 +6,12 @@ AETHRON is an isolated-lab autonomous security assessment prototype built around
 ## What is implemented
 - Editorial, oxblood-themed assessment console (Bodoni Moda / Manrope / IBM Plex Mono / Cormorant Garamond).
 - FastAPI service with SQLite persistence for assessments, events, hosts, services, and findings.
-- Scope-file parser for IPv4 addresses, CIDRs, and explicit hostnames; every requested target is checked before execution.
+- Asynchronous in-process assessment worker with persisted lifecycle states, operator cancellation, event polling, and fail-closed recovery of interrupted runs.
+- JSON API for assessment detail, event pagination, host inventory, immutable service observations, finding creation/review, health checks, cancellation, and report export.
+- Scope-file parser for IPv4 addresses, CIDRs, and explicit hostnames; every requested target is checked before execution. Live scanner execution additionally rejects explicitly supplied public IP addresses and pins a single validated local/private DNS result.
 - Nmap TCP connect/service discovery adapter. No arbitrary shell tool, exploit payloads, credential attacks, or out-of-scope pivoting.
-- Agent loop that observes discovery output, asks Bifrost for a constrained next-step proposal, validates it against a fixed action schema, and executes only approved actions.
+- Agent loop that observes discovery output, asks Bifrost for a constrained next-step proposal, validates the action and target deterministically, rejects repeated targets, and executes only approved actions.
+- Configurable Bifrost request timeout for slower local inference deployments.
 - Tavily integration for post-discovery defensive remediation research, never for target discovery or authorization.
 - Evidence-backed findings and Markdown report export.
 - Demo mode with synthetic lab data, clearly labelled as simulated.
@@ -32,10 +35,36 @@ uvicorn app.main:app --reload
 ```
 Open http://127.0.0.1:8000
 
+## Validate and evaluate
+
+Run the automated suite with branch coverage:
+
+```bash
+python -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90 -q
+```
+
+Run five live repeatability assessments against loopback only (start AETHRON on `127.0.0.1:8000` first):
+
+```bash
+python scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json
+```
+
+The runner has no target override, refuses non-loopback API URLs, and writes one JSON summary plus a Markdown report per completed assessment. It creates five new localhost assessments and performs real Nmap discovery; use it only when you are ready to run those local scans.
+
+Run the fixed deterministic policy regression suite and retain its JSON artifact:
+
+```bash
+python -m app.evaluation --output artifacts/policy-evaluation.json
+```
+
+GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy evaluation artifact. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
+
 ## Configure integrations
 `BIFROST_BASE_URL` should be the OpenAI-compatible chat-completions base URL exposed by your Bifrost deployment (often ending in `/v1`). `BIFROST_API_KEY` and `BIFROST_MODEL` are deployment-specific. If absent, the agent uses a deterministic local planner; the UI makes the mode visible.
 
-`TAVILY_API_KEY` enables retrieval of defensive remediation references after a finding is recorded. Tavily is not used to scan targets, and no target IP is sent to it.
+`MODEL_REQUEST_TIMEOUT_SECONDS` controls the Bifrost request timeout in seconds. The default is 90 seconds to accommodate slower local inference; tune it to measured model latency rather than assuming cloud-model response times.
+
+`TAVILY_API_KEY` enables retrieval of defensive product/version references after service discovery. Tavily is not used to scan targets, and no target IP is sent to it. Retrieved references remain unverified analyst material and do not create findings.
 
 ## Scope file format
 Plain text, one entry per line. Supports IPv4 addresses, CIDRs, and explicit hostnames. Blank lines and `#` comments are ignored.
@@ -47,13 +76,54 @@ Example:
 192.168.56.0/28
 lab-web.local
 ```
+
 A target must be present in the supplied scope file. A hostname is accepted only when explicitly listed; DNS resolution is not used to expand authorization.
+
+## Execution lifecycle
+`POST /api/assessments/{id}/run` accepts a run and returns immediately with HTTP 202. The console polls persisted events and assessment state. `POST /api/assessments/{id}/cancel` requests cancellation. This first worker is process-local: do not run multiple application workers or replicas yet. If the process restarts during a run, startup marks the assessment `needs_attention`; it never marks an interrupted assessment complete. A durable external queue and worker lease model are required before multi-process deployment.
+
+Useful endpoints:
+- `GET /api/health`
+- `GET /api/assessments/{id}`
+- `GET /api/assessments/{id}/events?after=0`
+- `GET /api/assessments/{id}/hosts`
+- `GET /api/assessments/{id}/observations`
+- `POST /api/assessments/{id}/findings`
+- `POST /api/assessments/{id}/findings/{finding_id}/decision`
+- `POST /api/assessments/{id}/cancel`
+- `GET /api/assessments/{id}/report`
 
 ## Current limitations (intentional)
 - Discovery uses Nmap TCP connect scans with service/version detection. UDP, OS fingerprinting, exploitation, credential testing, and lateral movement are not implemented.
-- The LLM is a planner, not an executor. It can choose only from the narrow action catalogue in `app/agent.py`.
+- The LLM is a planner, not an executor. It can choose only from the narrow action catalogue in `app/agent.py`. Deterministic checks reject unsupported actions, targets outside the authorized inventory, repeated target proposals, and stop proposals carrying a target.
 - CVE matching is not inferred from banners alone. Findings remain observations until validated with reliable evidence.
 - The judging lab's actual scope format, target interface, and objective protocol are not included in the supplied statement. Add a lab-specific adapter once the organizer provides those details.
+
+## Engineering documentation
+- [Architecture](docs/ARCHITECTURE.md) — component responsibilities, assessment flow and trust boundaries.
+- [Threat model](docs/THREAT_MODEL.md) — assets, threats, implemented controls and residual risks.
+- [Demo runbook](docs/DEMO_RUNBOOK.md) — local setup, no-network demo, authorized localhost run and evidence walkthrough.
+- [Validation and metrics protocol](docs/VALIDATION_AND_METRICS.md) — verified results and reproducible measurement methodology.
+
+## Verified validation results
+
+Latest GitHub Actions run on commit `a59c061` (2026-12-12) passed on both Python versions:
+- Python 3.11.18: **119 tests passed**, **94.69% branch-aware coverage**.
+- Python 3.12.16: **119 tests passed**, **94.69% branch-aware coverage**.
+- The deterministic policy regression suite passed **8/8** cases on both versions.
+- Dependency audit (`pip-audit -r requirements.txt`) and application/test compilation passed.
+- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
+
+Local Windows 11 / Python 3.12.10 verification:
+- **119 tests passed**, **94.69% branch-aware coverage**.
+- Deterministic policy evaluation: **8/8** cases passed; all three defined invalid-proposal cases were rejected.
+- Five sequential loopback assessments completed successfully. Their normalized inventories matched in all **4/4** comparisons, with a median duration of **70.187 seconds**.
+- A further two-assessment smoke run, performed with the server launched from the project's `.venv`, completed **2/2** runs with identical inventories (**1/1** comparison) and a median duration of **102.203 seconds**.
+- Across these two sessions, seven assessments completed without timeout or cancellation and all seven recorded the same five open TCP services on `127.0.0.1`.
+
+These live results demonstrate repeatability only for this localhost host and observation window. They do **not** establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability. The observed services were IIS on TCP/80, MSRPC on TCP/135, Microsoft-DS on TCP/445, Uvicorn on TCP/8000, and Vertamedia fasthttp on TCP/8080. One separate informational finding was reviewed as an accurate service observation, not as a vulnerability.
+
+The local validation JSON and generated Markdown reports are intentionally ignored by Git; retain them locally as raw evidence and publish only a reviewed, sanitized summary if needed.
 
 ## Project layout
 ```text
@@ -67,8 +137,11 @@ app/
   agent.py         constrained autonomous loop + Bifrost
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
+  evaluation.py    Deterministic policy evaluation CLI
   templates/       console shell
   static/          visual system and client interactions
+scripts/
+  validate_localhost.py  Loopback-only live repeatability runner
 examples/          sample scope
- tests/            policy tests
+tests/             policy and validation tests
 ```
