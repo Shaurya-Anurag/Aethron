@@ -122,3 +122,40 @@ def test_finding_rejects_invalid_confidence_and_oversized_fields(tmp_path, monke
         }
         response = client.post(f"/api/assessments/{aid}/findings", json=payload)
         assert response.status_code == 422
+
+
+def test_finding_rejects_observed_host_outside_declared_scope(tmp_path, monkeypatch):
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "finding-scope.db"))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Finding scope",
+                "objective": "Reject observations outside declared scope",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+        with connect() as db:
+            db.execute(
+                "INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
+                (aid, "127.0.0.2", "up",
+                 '[{"port":22,"protocol":"tcp","state":"open","service":"ssh","product":"OpenSSH","version":"9.0"}]'),
+            )
+        response = client.post(
+            f"/api/assessments/{aid}/findings",
+            json={
+                "title": "Out-of-scope observation",
+                "severity": "low",
+                "host": "127.0.0.2",
+                "service": "TCP/22",
+                "evidence": "An observed service record is present in the database.",
+                "confidence": "low",
+                "remediation": "Validate scope before accepting this record.",
+            },
+        )
+        assert response.status_code == 422
+        assert "outside" in response.json()["detail"]
