@@ -35,6 +35,11 @@ jobs:
       - name: Compile application and tests
         run: python -m compileall -q app tests
 
+      - name: Audit dependency vulnerabilities
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
       - name: Run tests with branch coverage
         run: python -m pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90 -q
 
