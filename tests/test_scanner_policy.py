@@ -205,7 +205,9 @@ def test_scanner_timeout_kills_and_reaps_subprocess(monkeypatch):
                 await asyncio.Event().wait()
             return b"", b""
 
-    process = HangingProcess()
+    # A newly launched process has not exited yet; returncode=None is required
+    # for the scanner's timeout handler to exercise its kill path.
+    process = HangingProcess(returncode=None)
     monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
     monkeypatch.setattr(settings, "scan_timeout_seconds", 0.01)
 
