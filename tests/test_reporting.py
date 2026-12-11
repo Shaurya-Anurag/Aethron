@@ -28,3 +28,20 @@ def test_report_separates_research_references_from_findings():
     assert "not verified vulnerabilities" in report
     assert "exact version mentioned: False" in report
     assert "Activity record" in report
+
+
+def test_report_distinguishes_all_finding_review_states():
+    assessment = {"name": "Finding state report", "status": "complete",
+                  "id": "report-state", "objective": "Check review state labelling",
+                  "scope_text": "127.0.0.1"}
+    findings = [
+        {"id": "f-1", "title": "Pending", "severity": "low", "host": "127.0.0.1",
+         "service": "TCP/80", "confidence": "low", "status": "needs_validation",
+         "evidence": "Observed service.", "remediation": "Review."},
+        {"id": "f-2", "title": "Accepted", "severity": "medium", "host": "127.0.0.1",
+         "service": "TCP/443", "confidence": "medium", "status": "validated",
+         "evidence": "Observed service.", "remediation": "Review."},
+    ]
+    report = build_report(assessment, [], findings, [])
+    assert "needs_validation: 1" in report
+    assert "validated: 1" in report
