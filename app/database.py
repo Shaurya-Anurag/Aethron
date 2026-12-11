@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS findings (
  evidence TEXT NOT NULL, confidence TEXT NOT NULL, remediation TEXT NOT NULL,
  status TEXT NOT NULL, FOREIGN KEY(assessment_id) REFERENCES assessments(id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_findings_identity
+ ON findings(assessment_id, lower(trim(host)), lower(trim(service)), lower(trim(title)));
 '''
 
 @contextmanager
