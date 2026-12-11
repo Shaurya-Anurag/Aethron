@@ -22,3 +22,14 @@ def test_policy_evaluation_results_are_json_serializable():
     restored = json.loads(json.dumps(report))
     assert restored["summary"]["cases"] == 8
     assert all(item["passed"] for item in restored["cases"])
+
+
+def test_policy_evaluation_cli_writes_machine_readable_artifact(tmp_path, capsys):
+    from app.evaluation import main
+
+    output = tmp_path / "artifacts" / "policy.json"
+    assert main(["--output", str(output)]) == 0
+    artifact = json.loads(output.read_text(encoding="utf-8"))
+    stdout = json.loads(capsys.readouterr().out)
+    assert artifact["summary"]["failed"] == 0
+    assert stdout["summary"] == artifact["summary"]
