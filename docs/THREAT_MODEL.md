@@ -18,7 +18,7 @@ This threat model covers the current local-first prototype and its implemented a
 | Threat | Current mitigation | Residual risk |
 |---|---|---|
 | Malicious or malformed planner output | Narrow action catalogue, schema validation, deterministic target checks; no arbitrary command action | Provider behavior can be unavailable or malformed; policy code needs ongoing testing |
-| Out-of-scope target proposal | Exact target inventory and authorization before scanner execution | Operator can enter an overly broad or incorrectly authorized scope |
+| Out-of-scope target proposal or explicitly listed public IP | Exact target inventory and authorization before scanner execution; scanner independently restricts literal IP targets to private, loopback or link-local ranges | Operator can enter an overly broad private scope; local/private targets can still be sensitive |
 | Hostname resolution changes or ambiguity | Explicit hostname listing, one DNS resolution, exactly one result, private/loopback/link-local restriction, pinned IP | Local DNS configuration and host trust remain environmental dependencies |
 | Shell/argument injection | create_subprocess_exec, fixed Nmap arguments, no shell and no user-controlled flags | Nmap and its parser remain external attack surface |
 | Scanner timeout or cancellation | Kill and reap child process; cancellation persisted; interrupted runs recover to needs_attention | Abrupt OS or storage failure can still interrupt persistence |
@@ -31,7 +31,7 @@ This threat model covers the current local-first prototype and its implemented a
 ## Security controls implemented
 
 - Explicit scope parsing and exact authorization checks.
-- Live hostname resolution constrained to a single local/private address and pinned for the scan.
+- Live literal IP targets are restricted to private, loopback or link-local ranges; hostname resolution is constrained to a single local/private address and pinned for the scan.
 - Fixed Nmap TCP connect/service-detection invocation.
 - No arbitrary shell, exploit, credential attack or lateral movement feature.
 - Constrained planner action catalogue and deterministic policy validation.
@@ -47,6 +47,7 @@ This threat model covers the current local-first prototype and its implemented a
 - The worker is in-process; multiple workers and replicas are not supported.
 - SQLite immutability triggers protect against application-level mutation, not a privileged user directly editing or replacing the database file.
 - The application does not provide a full multi-operator authentication/authorization system; it should not be exposed to untrusted networks.
+- Private-address restrictions are not a substitute for operator authorization; an explicitly scoped private target may still belong to another party or sensitive network.
 - Nmap service/version detection is not proof of vulnerability.
 - External research matching is heuristic and excerpt-limited. References are not authenticated or treated as vulnerability evidence.
 - Demo fixtures are synthetic and must never be presented as live scan results.
