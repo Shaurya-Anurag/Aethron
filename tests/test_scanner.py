@@ -83,6 +83,7 @@ def test_scanner_rejects_explicit_public_ip_even_when_listed_in_scope(monkeypatc
 
 @pytest.mark.parametrize("answers", [
     [("8.8.8.8", 0)],
+    [("::1", 0)],
     [("192.168.56.10", 0), ("192.168.56.11", 0)],
 ])
 def test_hostname_resolution_rejects_public_or_ambiguous_results(monkeypatch, answers):
