@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -222,23 +223,41 @@ async def add_finding(aid: str, payload: FindingCreate):
         )
 
     fid = uuid.uuid4().hex[:10]
-    with connect() as db:
-        db.execute(
-            "INSERT INTO findings VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (fid, aid, payload.title, payload.severity, payload.host,
-             payload.service, payload.evidence, payload.confidence,
-             payload.remediation, "needs_validation"),
+    event_detail = json.dumps({
+        "finding_id": fid, "title": payload.title, "severity": payload.severity,
+        "host": payload.host, "service": payload.service,
+        "observed_port": matched.get("port"),
+        "observed_service": matched.get("service"),
+        "status": "needs_validation",
+    }, ensure_ascii=False)
+    try:
+        with connect() as db:
+            db.execute(
+                "INSERT INTO findings VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (fid, aid, payload.title, payload.severity, payload.host,
+                 payload.service, payload.evidence, payload.confidence,
+                 payload.remediation, "needs_validation"),
+            )
+            db.execute(
+                "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+                (aid, now(), "evidence", "Finding recorded", event_detail),
+            )
+    except sqlite3.IntegrityError:
+        duplicate = one(
+            """SELECT id,status FROM findings
+               WHERE assessment_id=? AND lower(trim(host))=lower(trim(?))
+                 AND lower(trim(service))=lower(trim(?))
+                 AND lower(trim(title))=lower(trim(?))
+               LIMIT 1""",
+            (aid, payload.host, payload.service, payload.title),
         )
-    event(
-        aid, "evidence", "Finding recorded",
-        json.dumps({
-            "finding_id": fid, "title": payload.title, "severity": payload.severity,
-            "host": payload.host, "service": payload.service,
-            "observed_port": matched.get("port"),
-            "observed_service": matched.get("service"),
-            "status": "needs_validation",
-        }, ensure_ascii=False),
-    )
+        if duplicate:
+            raise HTTPException(
+                409,
+                {"message": "A finding with the same assessment, host, service, and title already exists.",
+                 "existing_finding_id": duplicate["id"], "existing_status": duplicate["status"]},
+            )
+        raise
     return {"id": fid, "status": "needs_validation"}
 
 
@@ -253,6 +272,10 @@ async def decide_finding(aid: str, fid: str, payload: FindingDecision):
     if finding["status"] != "needs_validation":
         raise HTTPException(409, f"Finding is already {finding['status']} and cannot be decided again.")
 
+    decision_detail = json.dumps({
+        "finding_id": fid, "decision": payload.decision,
+        "reviewer_note": payload.note,
+    }, ensure_ascii=False)
     with connect() as db:
         cursor = db.execute(
             "UPDATE findings SET status=? WHERE id=? AND assessment_id=? AND status=?",
@@ -260,11 +283,8 @@ async def decide_finding(aid: str, fid: str, payload: FindingDecision):
         )
         if cursor.rowcount != 1:
             raise HTTPException(409, "Finding state changed; reload before deciding.")
-    event(
-        aid, "evidence", f"Finding {payload.decision}",
-        json.dumps({
-            "finding_id": fid, "decision": payload.decision,
-            "reviewer_note": payload.note,
-        }, ensure_ascii=False),
-    )
+        db.execute(
+            "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+            (aid, now(), "evidence", f"Finding {payload.decision}", decision_detail),
+        )
     return {"id": fid, "status": payload.decision}
