@@ -452,6 +452,7 @@ def test_finding_creation_and_event_are_committed_together(tmp_path, monkeypatch
             db.execute("INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
                        (aid, "127.0.0.1", "up",
                         '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'))
+            _insert_observation(db, aid, 80, "http")
         def controlled_now():
             raise RuntimeError("simulated event timestamp failure")
         monkeypatch.setattr(main_module, "now", controlled_now)
@@ -476,6 +477,7 @@ def test_finding_decision_and_audit_event_are_atomic(tmp_path, monkeypatch):
             db.execute("INSERT INTO hosts(assessment_id,address,state,ports_json) VALUES(?,?,?,?)",
                        (aid, "127.0.0.1", "up",
                         '[{"port":80,"protocol":"tcp","state":"open","service":"http"}]'))
+            _insert_observation(db, aid, 80, "http")
         fid = client.post(f"/api/assessments/{aid}/findings", json={
             "title": "Atomic decision target", "severity": "low", "host": "127.0.0.1",
             "service": "TCP/80", "evidence": "Observed HTTP service on TCP/80 during discovery.",
