@@ -99,6 +99,11 @@ def test_finding_requires_observed_host_and_service(tmp_path, monkeypatch):
         accepted = client.post(f"/api/assessments/{aid}/findings", json=payload)
         assert accepted.status_code == 200
         assert accepted.json()["status"] == "needs_validation"
+        stored_finding = client.get(f"/api/assessments/{aid}").json()["findings"][0]
+        assert stored_finding["observation_id"] == f"obs-{aid}-80"
+        observations = client.get(f"/api/assessments/{aid}/observations")
+        assert observations.status_code == 200
+        assert observations.json()[0]["id"] == stored_finding["observation_id"]
 
         bad_host = {**payload, "host": "127.0.0.2"}
         rejected_host = client.post(f"/api/assessments/{aid}/findings", json=bad_host)
