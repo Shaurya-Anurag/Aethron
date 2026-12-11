@@ -74,6 +74,7 @@ async def _run_worker(assessment: dict):
             await run_assessment({**assessment, "save_host": save_host}, emit)
 
         # Tavily is limited to defensive product/version research. No target address is sent.
+        # Search results are analyst references only and never create or validate findings.
         if settings.tavily_api_key:
             seen = set()
             for host in rows("SELECT * FROM hosts WHERE assessment_id=?", (aid,)):
@@ -91,7 +92,8 @@ async def _run_worker(assessment: dict):
                                 "research",
                                 f"Tavily research · {key[0] or key[1]}",
                                 json.dumps({
-                                    "note": "Defensive remediation references only; no target address transmitted.",
+                                    "note": "Unverified defensive references only. Search results are not vulnerability evidence; no target address transmitted.",
+                                    "verification_policy": "Independently verify vendor source and affected version before recording a finding.",
                                     "references": references,
                                 }, ensure_ascii=False),
                             )
