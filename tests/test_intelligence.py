@@ -85,6 +85,34 @@ def test_version_matching_uses_boundaries(monkeypatch):
     assert by_url["https://example.test/right"]["exact_version_mentioned"] is True
 
 
+def test_same_vendor_but_different_product_is_not_a_match(monkeypatch):
+    _mock_client(monkeypatch, [
+        {"title": "Microsoft Exchange security advisory", "url": "https://example.test/exchange",
+         "content": "Microsoft Exchange Server security guidance.", "score": 0.99},
+    ])
+
+    results = asyncio.run(remediation_research("http", "Microsoft IIS", "10.0"))
+
+    assert len(results) == 1
+    assert results[0]["product_term_match"] is False
+    assert results[0]["relevance_status"] == "version_only"
+
+
+def test_dotted_version_does_not_match_longer_patch_version(monkeypatch):
+    _mock_client(monkeypatch, [
+        {"title": "nginx 1.24.0.1 advisory", "url": "https://example.test/patch",
+         "content": "The affected release is 1.24.0.1.", "score": 0.99},
+        {"title": "nginx 1.24.0 advisory", "url": "https://example.test/exact",
+         "content": "The affected release is 1.24.0.", "score": 0.50},
+    ])
+
+    results = asyncio.run(remediation_research("http", "nginx", "1.24.0"))
+
+    by_url = {item["url"]: item for item in results}
+    assert by_url["https://example.test/patch"]["exact_version_mentioned"] is False
+    assert by_url["https://example.test/exact"]["exact_version_mentioned"] is True
+
+
 def test_missing_product_does_not_claim_product_match(monkeypatch):
     _mock_client(monkeypatch, [
         {"title": "SMB security hardening", "url": "https://example.test/smb",
