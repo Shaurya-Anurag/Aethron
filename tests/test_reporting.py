@@ -84,3 +84,21 @@ def test_report_explains_research_classification_and_excerpt_limits():
     assert "known_security_database_location (nvd.nist.gov)" in report
     assert "version in returned excerpt: True" in report
     assert "not verified vulnerabilities" in report
+
+
+def test_report_escapes_untrusted_reference_markdown_and_rejects_unsafe_links():
+    assessment = {"name": "Markdown safety", "status": "complete", "id": "md-safe",
+                  "objective": "Check report escaping", "scope_text": "127.0.0.1"}
+    events = [{
+        "kind": "research", "title": "Research", "at": "2026-12-12T00:00:00+00:00",
+        "detail": json.dumps({"references": [
+            {"title": "Bad ](https://evil.test) title", "url": "https://good.test/path_(x)"},
+            {"title": "Unsafe scheme", "url": "javascript:alert(1)"},
+            {"title": "Credential URL", "url": "https://user:pass@example.test/a"},
+        ]})
+    }]
+    report = build_report(assessment, [], [], events)
+    assert r"Bad ](https://evil.test) title" in report
+    assert "https://good.test/path_%28x%29" in report
+    assert "[Unsafe scheme](javascript:" not in report
+    assert "[Credential URL](https://user:pass@" not in report
