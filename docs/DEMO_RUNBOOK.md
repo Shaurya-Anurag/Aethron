@@ -73,7 +73,7 @@ With the application running on `127.0.0.1:8000` and Nmap available, execute:
 ./.venv/Scripts/python.exe scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json
 ~~~
 
-The runner is deliberately fixed to `127.0.0.1`; it accepts no target override and refuses a non-loopback API URL. It creates five live assessments, polls their terminal states, exports immutable observations, hashes each report, compares normalized service inventories, and writes a JSON summary plus one Markdown report per completed run. This generates real local network traffic and should be run only when you are ready to perform five localhost assessments. Keep local services unchanged during the run if measuring repeatability.
+The runner is deliberately fixed to `127.0.0.1`; it accepts no target override and refuses a non-loopback API URL. It creates five live assessments, polls their terminal states, exports immutable observations, hashes each report, compares normalized service inventories, and writes a JSON summary plus one Markdown report per completed run. If an assessment exceeds its timeout, the runner requests cancellation and records the outcome. This generates real local network traffic and should be run only when you are ready to perform five localhost assessments. Keep local services unchanged during the run if measuring repeatability.
 
 ## 6. Evidence and analyst-review walkthrough
 
