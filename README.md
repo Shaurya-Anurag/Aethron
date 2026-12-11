@@ -71,6 +71,17 @@ Useful endpoints:
 - CVE matching is not inferred from banners alone. Findings remain observations until validated with reliable evidence.
 - The judging lab's actual scope format, target interface, and objective protocol are not included in the supplied statement. Add a lab-specific adapter once the organizer provides those details.
 
+## Engineering documentation
+
+- [Architecture](docs/ARCHITECTURE.md) — component responsibilities, assessment flow and trust boundaries.
+- [Threat model](docs/THREAT_MODEL.md) — assets, threats, implemented controls and residual risks.
+- [Demo runbook](docs/DEMO_RUNBOOK.md) — local setup, no-network demo, authorized localhost run and evidence walkthrough.
+- [Validation and metrics protocol](docs/VALIDATION_AND_METRICS.md) — current verified baseline and reproducible measurement methodology.
+
+## Verified validation baseline
+
+The latest locally reported automated test run completed with **58 passed, 1 existing Starlette/httpx deprecation warning, in 8.50 seconds**. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability. See the metrics protocol for context and rules governing future quantitative claims.
+
 ## Project layout
 ```text
 app/
