@@ -19,6 +19,21 @@ def _next_uninspected_target(targets: list[str], observations: list[dict]) -> st
     return next((target for target in targets if target not in completed_targets), None)
 
 
+def _complete_or_continue(targets: list[str], observations: list[dict], reason: str) -> ActionProposal:
+    pending_target = _next_uninspected_target(targets, observations)
+    if pending_target is not None:
+        return ActionProposal(
+            action="discover_services",
+            target=pending_target,
+            rationale=f"Deterministic policy selected the next uninspected authorized target: {reason}",
+        )
+    return ActionProposal(
+        action="stop",
+        target=None,
+        rationale=f"Deterministic policy confirms all explicitly authorized targets are inspected: {reason}",
+    )
+
+
 def validate_proposal(
     proposal: ActionProposal,
     targets: list[str],
@@ -28,21 +43,13 @@ def validate_proposal(
     if proposal.action not in ACTIONS | {"stop"}:
         raise ValueError("Planner proposed an unsupported action.")
 
-    pending_target = _next_uninspected_target(targets, observations)
-
     if proposal.action == "stop":
         if proposal.target is not None:
             raise ValueError("A stop proposal must not specify a target.")
         # The model is not the authority on whether operator-supplied scope is authorized.
-        # A stop cannot silently abandon targets that the operator explicitly supplied.
-        if pending_target is not None:
-            return ActionProposal(
-                action="discover_services",
-                target=pending_target,
-                rationale=(
-                    "Deterministic policy overrode premature stop: "
-                    "the next explicitly authorized target remains uninspected."
-                ),
+        if _next_uninspected_target(targets, observations) is not None:
+            return _complete_or_continue(
+                targets, observations, "the model proposed stopping before the scope was exhausted."
             )
         return proposal
 
@@ -57,7 +64,11 @@ def validate_proposal(
         if item.get("address")
     }
     if proposal.target in completed_targets:
-        raise ValueError("Planner proposed a target that has already been inspected.")
+        # A repeated model action is a recoverable planning error, not a reason
+        # to fail an otherwise successful assessment.
+        return _complete_or_continue(
+            targets, observations, "the model repeated an already inspected target."
+        )
 
     return proposal
 
@@ -69,16 +80,8 @@ async def propose_next(
 ) -> ActionProposal:
     """LLM proposes from a deliberately tiny catalogue; local policy controls execution."""
     if not (settings.bifrost_base_url and settings.bifrost_model):
-        pending = _next_uninspected_target(targets, observations)
-        if pending:
-            return ActionProposal(
-                action="discover_services",
-                target=pending,
-                rationale="Inspect the next explicitly scoped target.",
-            )
-        return ActionProposal(
-            action="stop",
-            rationale="All explicitly scoped targets have been inspected.",
+        return _complete_or_continue(
+            targets, observations, "the local deterministic planner is active."
         )
 
     system = (
@@ -172,6 +175,10 @@ async def run_assessment(assessment: dict, emit):
             f"State: {result['state']} · Open TCP services: {len(result['ports'])}",
         )
         await assessment["save_host"](result)
+
+    # Guard against an impossible loop exit: never report complete with uninspected targets.
+    if _next_uninspected_target(targets, observations) is not None:
+        raise RuntimeError("Assessment planner exited before all explicit targets were inspected.")
 
     await emit(
         "system",
