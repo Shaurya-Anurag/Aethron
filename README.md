@@ -35,6 +35,22 @@ uvicorn app.main:app --reload
 ```
 Open http://127.0.0.1:8000
 
+## Validate and evaluate
+
+Run the automated suite with branch coverage:
+
+```bash
+python -m pytest --cov=app --cov-branch --cov-report=term-missing -q
+```
+
+Run the fixed deterministic policy regression suite and retain its JSON artifact:
+
+```bash
+python -m app.evaluation --output artifacts/policy-evaluation.json
+```
+
+GitHub Actions runs the test suite on Python 3.11 and 3.12, enforces a 90% coverage floor, and uploads the policy evaluation artifact. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
+
 ## Configure integrations
 `BIFROST_BASE_URL` should be the OpenAI-compatible chat-completions base URL exposed by your Bifrost deployment (often ending in `/v1`). `BIFROST_API_KEY` and `BIFROST_MODEL` are deployment-specific. If absent, the agent uses a deterministic local planner; the UI makes the mode visible.
 
