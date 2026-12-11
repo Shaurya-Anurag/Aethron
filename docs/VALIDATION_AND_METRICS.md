@@ -4,18 +4,21 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-Latest automated CI validation (2026-12-12, code commit `27ca3198`):
-- Python 3.11.18: **118 passed**, **94.69% branch-aware coverage**, one Starlette/httpx deprecation warning; test step completed in **1.67 seconds**.
-- Python 3.12.16: **118 passed**, **94.69% branch-aware coverage**, one Starlette/httpx deprecation warning; test step completed in **2.80 seconds**.
+Latest GitHub Actions run on code commit `a59c061` (2026-12-12), workflow run 68:
+- Python 3.11.18: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.60 seconds**.
+- Python 3.12.16: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.02 seconds**.
 - The eight-case deterministic policy evaluation passed **8/8** on both Python versions. This is fixed-case policy conformance, not an LLM performance or security-effectiveness benchmark.
-- `pip-audit -r requirements.txt` passed after updating the minimum pytest version to **9.0.3**, the patched version reported by the audit for the detected pytest advisory.
-- CI also compiled and tested the loopback-only live repeatability runner. The subsequent branch adds timeout cancellation to the repeatability runner and a regression test for that path; these final changes await the next CI run. Pull and run the current branch locally before claiming the same result on Windows.
-- One completed live localhost integration assessment was previously verified.
-- That assessment recorded **5 open TCP services** and **5 immutable service observations**.
-- One informational finding was created and analyst-validated as an accurate observation, not a vulnerability.
-- Two localhost runs previously returned the same five-service inventory. This is repeatability evidence for that environment, not a general accuracy benchmark.
+- `pip-audit -r requirements.txt` passed on both matrix jobs.
+- Application, scripts and tests compiled successfully on both matrix jobs.
+- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
+- Local Windows 11 / Python 3.12.10 run: **119 passed**, **94.69% branch-aware coverage**, and **8/8** policy cases passed (including rejection of all three defined invalid proposals).
+- Five sequential loopback live assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
+- A subsequent controlled smoke session against a server launched with the project's virtual-environment interpreter completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
+- Across the two localhost sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
+- The five services observed were IIS (TCP/80), MSRPC (TCP/135), Microsoft-DS (TCP/445), Uvicorn (TCP/8000), and Vertamedia fasthttp (TCP/8080).
+- One separate informational finding was reviewed as an accurate service observation, not a vulnerability. No vulnerability-detection claim is supported by these runs.
 
-These values are environment-specific and should be refreshed before a final release.
+The five-run session's original server interpreter/checkout provenance was not independently established at the time. The later two-run smoke session was performed after launching the server directly through the repository's `.venv/Scripts/python.exe`; runtime output confirmed the executable, prefix and Uvicorn import path. Treat the two sessions as separate evidence sets. The combined seven runs are descriptive repeatability evidence for this host and observation window, not a formal reliability or accuracy benchmark.
 
 ## Deterministic policy evaluation
 
@@ -23,7 +26,7 @@ Run `python -m app.evaluation --output artifacts/policy-evaluation.json` to exec
 
 ## Localhost repeatability runner
 
-The repository includes `scripts/validate_localhost.py`. It is a manual validation utility, not part of CI. It accepts only `http://127.0.0.1` or `http://localhost` as the API origin and always creates live assessments scoped to `127.0.0.1`; it has no arbitrary target parameter. Run five repetitions with `python scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json`. The artifact records assessment IDs, terminal states, elapsed durations, normalized immutable service inventories, report hashes, median duration, and exact-inventory repeatability across successful runs. Preserve the JSON and generated Markdown reports. Run against an unchanged local service configuration; interpret the result only as repeatability on that host during that observation window.
+The repository includes `scripts/validate_localhost.py`. It is a manual validation utility, not part of CI. It accepts only `http://127.0.0.1` or `http://localhost` as the API origin and always creates live assessments scoped to `127.0.0.1`; it has no arbitrary target parameter. Run five repetitions with `python scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json`. The artifact records assessment IDs, terminal states, elapsed durations, normalized immutable service inventories, report hashes, median duration, and exact-inventory repeatability across successful runs. Preserve the JSON and generated Markdown reports locally. Run against an unchanged local service configuration; interpret the result only as repeatability on that host during that observation window.
 
 ## Metrics to collect
 
