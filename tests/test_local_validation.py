@@ -75,3 +75,43 @@ def test_loopback_runner_persists_repeatability_artifact_and_reports(tmp_path, m
     assert output.exists()
     assert json.loads(output.read_text(encoding="utf-8"))["runs_requested"] == 2
     assert len(list(output.parent.glob("*.md"))) == 2
+
+
+def test_loopback_runner_requests_cancellation_after_timeout(monkeypatch):
+    import scripts.validate_localhost as runner
+
+    class Clock:
+        def __init__(self):
+            self.values = iter([0, 0, 31, 31, 32, 33, 34, 34, 65, 65, 66, 67])
+
+        def monotonic(self):
+            return next(self.values)
+
+        def sleep(self, _seconds):
+            return None
+
+    calls = []
+
+    def fake_request(base_url, path, method="GET", payload=None, timeout=15):
+        calls.append((path, method))
+        if path == "/api/health":
+            return {"service": "AETHRON", "status": "ok", "version": "0.2.0"}
+        if path == "/api/assessments" and method == "POST":
+            return {"id": f"timeout-{calls.count(('/api/assessments', 'POST'))}"}
+        if path.endswith("/run"):
+            return {"status": "running"}
+        if path.endswith("/cancel"):
+            return {"status": "cancellation_requested"}
+        if path.startswith("/api/assessments/"):
+            return {"assessment": {"status": "cancelled"}}
+        raise AssertionError(f"Unexpected request: {path}")
+
+    monkeypatch.setattr(runner, "_request", fake_request)
+    monkeypatch.setattr(runner, "_nmap_version", lambda: "Nmap test fixture")
+    monkeypatch.setattr(runner, "time", Clock())
+
+    artifact = runner.run_validation("http://127.0.0.1:8000", runs=2, timeout_seconds=30)
+
+    assert artifact["runs_failed_or_timed_out"] == 2
+    assert sum(path.endswith("/cancel") for path, _ in calls) == 2
+    assert all(item["status"] == "cancelled" for item in artifact["runs"])
