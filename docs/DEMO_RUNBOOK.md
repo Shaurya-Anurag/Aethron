@@ -65,7 +65,17 @@ Only use a target on a machine you own or are authorized to assess. A localhost 
 
 The fixed scanner invocation uses TCP connect scanning, light service/version detection and the top 1,000 TCP ports. Actual results depend on the local machine and services running at demonstration time. Do not assume a particular port count or service list.
 
-## 5. Evidence and analyst-review walkthrough
+## 5. Repeatability validation runner
+
+With the application running on `127.0.0.1:8000` and Nmap available, execute:
+
+~~~bash
+./.venv/Scripts/python.exe scripts/validate_localhost.py --runs 5 --output artifacts/localhost-validation.json
+~~~
+
+The runner is deliberately fixed to `127.0.0.1`; it accepts no target override and refuses a non-loopback API URL. It creates five live assessments, polls their terminal states, exports immutable observations, hashes each report, compares normalized service inventories, and writes a JSON summary plus one Markdown report per completed run. This generates real local network traffic and should be run only when you are ready to perform five localhost assessments. Keep local services unchanged during the run if measuring repeatability.
+
+## 6. Evidence and analyst-review walkthrough
 
 For a finding demonstration, use a service observation actually returned by that assessment:
 1. Create a finding whose host and service match an immutable TCP observation.
