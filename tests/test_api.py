@@ -495,3 +495,43 @@ def test_finding_decision_and_audit_event_are_atomic(tmp_path, monkeypatch):
         assert response.status_code == 500
         assert rows("SELECT status FROM findings WHERE id=?", (fid,))[0]["status"] == "needs_validation"
         assert rows("SELECT * FROM events WHERE assessment_id=? AND title='Finding validated'", (aid,)) == []
+
+
+def test_finding_uses_immutable_observation_without_latest_host_snapshot(tmp_path, monkeypatch):
+    from app.database import connect
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "historical-observation.db"))
+    with TestClient(app) as client:
+        aid = client.post("/api/assessments", json={
+            "name": "Historical evidence", "objective": "Use immutable evidence independently of latest inventory",
+            "scope_text": "127.0.0.1", "mode": "demo",
+        }).json()["id"]
+        with connect() as db:
+            _insert_observation(db, aid, 8443, "https")
+        response = client.post(f"/api/assessments/{aid}/findings", json={
+            "title": "Historical TLS service review", "severity": "low", "host": "127.0.0.1",
+            "service": "TCP/8443", "evidence": "An immutable HTTPS service observation was captured.",
+            "confidence": "low", "remediation": "Review the service configuration.",
+        })
+        assert response.status_code == 200
+        stored = client.get(f"/api/assessments/{aid}").json()["findings"][0]
+        assert stored["observation_id"] == f"obs-{aid}-8443"
+
+
+def test_finding_cannot_reference_observation_from_another_assessment(tmp_path, monkeypatch):
+    from app.database import connect
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "observation-boundary.db"))
+    with TestClient(app) as client:
+        first = client.post("/api/assessments", json={
+            "name": "First", "objective": "First scope", "scope_text": "127.0.0.1", "mode": "demo",
+        }).json()["id"]
+        second = client.post("/api/assessments", json={
+            "name": "Second", "objective": "Second scope", "scope_text": "127.0.0.1", "mode": "demo",
+        }).json()["id"]
+        with connect() as db:
+            _insert_observation(db, second, 9443, "https")
+        response = client.post(f"/api/assessments/{first}/findings", json={
+            "title": "Cross-assessment attempt", "severity": "low", "host": "127.0.0.1",
+            "service": "TCP/9443", "evidence": "Attempt to bind foreign assessment evidence.",
+            "confidence": "low", "remediation": "Reject cross-assessment evidence.",
+        })
+        assert response.status_code == 422
