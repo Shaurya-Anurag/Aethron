@@ -57,6 +57,11 @@ def build_report(assessment, hosts, findings, events, observations=()):
         lines.append("No findings have been recorded.")
     status_counts = {}
     for finding in findings:
+        status_counts[finding["status"]] = status_counts.get(finding["status"], 0) + 1
+    lines.append("**Review status counts:** " + ", ".join(
+        "{}: {}".format(status, count) for status, count in sorted(status_counts.items())
+    ))
+    for finding in findings:
         source = observation_by_id.get(finding.get("observation_id"))
         if source:
             source_detail = "{} TCP/{} · {} · {} {} · observed {}".format(
@@ -84,25 +89,6 @@ def build_report(assessment, hosts, findings, events, observations=()):
             finding["remediation"],
             "",
         ])
-    lines.extend([
-            f"### [{finding['severity'].upper()}] {finding['title']}",
-            f"- Finding ID: `{finding['id']}`",
-            f"- Source observation ID: `{finding.get('observation_id') or 'legacy / unavailable'}`",
-            f"- Host: {finding['host']}",
-            f"- Service: {finding['service']}",
-            f"- Confidence: {finding['confidence']}",
-            f"- Status: {finding['status']}",
-            "",
-            "**Evidence**",
-            "```text",
-            finding["evidence"],
-            "```",
-            "",
-            "**Recommended remediation**",
-            finding["remediation"],
-            "",
-        ])
-
     lines.extend([
         "",
         "## Retrieved defensive references",
