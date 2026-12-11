@@ -131,11 +131,8 @@ async def remediation_research(service: str, product: str, version: str):
         content = str(item.get("content") or "")[:700]
         searchable = f"{title} {content}"
         product_match, matched_product_terms = _product_match(searchable, product)
-        service_normalised = _normalise(service)
-        service_match = bool(service_normalised) and (
-            service_normalised in _tokens(searchable)
-            or service_normalised in _normalise(searchable)
-        )
+        service_tokens = _tokens(service)
+        service_match = bool(service_tokens) and service_tokens.issubset(_tokens(searchable))
         version_match = _version_matches(searchable, version)
         source_category, source_host = _classify_source(url)
 
