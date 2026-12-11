@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timezone
 
 
-def build_report(assessment, hosts, findings, events):
+def build_report(assessment, hosts, findings, events, observations=()):
     research_events = [event for event in events if event["kind"] == "research"]
     lines = [
         f"# AETHRON Security Assessment — {assessment['name']}",
@@ -39,17 +39,52 @@ def build_report(assessment, hosts, findings, events):
                 f"{port.get('product', '')} {port.get('version', '')}"
             )
 
+    lines.extend(["", "## Immutable service evidence"])
+    if not observations:
+        lines.append("No immutable service observations are available.")
+    for observation in observations:
+        lines.append(
+            "- Observation `{}` · {} · {}/{} · {} · {} · {} {} · observed at {}".format(
+                observation["id"], observation["host"], observation["protocol"].upper(),
+                observation["port"], observation["state"], observation["service"],
+                observation.get("product", ""), observation.get("version", ""), observation["observed_at"],
+            )
+        )
+
+    observation_by_id = {item["id"]: item for item in observations}
     lines.extend(["", "## Findings"])
     if not findings:
         lines.append("No findings have been recorded.")
     status_counts = {}
     for finding in findings:
-        status_counts[finding["status"]] = status_counts.get(finding["status"], 0) + 1
-    lines.append("**Review status counts:** " + ", ".join(
-        f"{status}: {count}" for status, count in sorted(status_counts.items())
-    ))
-    for finding in findings:
+        source = observation_by_id.get(finding.get("observation_id"))
+        if source:
+            source_detail = "{} TCP/{} · {} · {} {} · observed {}".format(
+                source["host"], source["port"], source["service"], source.get("product", ""),
+                source.get("version", ""), source["observed_at"],
+            )
+        else:
+            source_detail = "legacy / unavailable"
         lines.extend([
+            "### [{}] {}".format(finding["severity"].upper(), finding["title"]),
+            "- Finding ID: `{}`".format(finding["id"]),
+            "- Source observation ID: `{}`".format(finding.get("observation_id") or "legacy / unavailable"),
+            "- Source observation detail: {}".format(source_detail),
+            "- Host: {}".format(finding["host"]),
+            "- Service: {}".format(finding["service"]),
+            "- Confidence: {}".format(finding["confidence"]),
+            "- Status: {}".format(finding["status"]),
+            "",
+            "**Evidence**",
+            "```text",
+            finding["evidence"],
+            "```",
+            "",
+            "**Recommended remediation**",
+            finding["remediation"],
+            "",
+        ])
+    lines.extend([
             f"### [{finding['severity'].upper()}] {finding['title']}",
             f"- Finding ID: `{finding['id']}`",
             f"- Source observation ID: `{finding.get('observation_id') or 'legacy / unavailable'}`",
