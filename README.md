@@ -99,7 +99,7 @@ Useful endpoints:
 
 ## Verified validation baseline
 
-As of the user-run validation on 2026-12-12 at commit `c1bc0b6` (before the latest hardening/evaluation batch): **101 tests passed**, **94% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability. These are local results, not yet a CI result for the current branch head.
+As of the GitHub Actions validation on code commit `6d1b6c3` (2026-12-12): **110 tests passed**, **94.69% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning on both Python 3.11.18 and 3.12.16. The dependency audit passed after the pytest security update, and the deterministic policy suite passed all 8 defined cases. The subsequent branch commit `4ee6ce0` changes README wording only. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability.
 
 Run the fixed deterministic policy evaluation suite with:
 
