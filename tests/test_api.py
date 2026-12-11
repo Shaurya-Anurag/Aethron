@@ -159,3 +159,146 @@ def test_finding_rejects_observed_host_outside_declared_scope(tmp_path, monkeypa
         )
         assert response.status_code == 422
         assert "outside" in response.json()["detail"]
+
+
+def test_run_endpoint_transitions_and_rejects_duplicate_active_or_completed_runs(tmp_path, monkeypatch):
+    from app.database import connect
+    import app.main as main_module
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "run-lifecycle.db"))
+    started = []
+    monkeypatch.setattr(main_module, "start_assessment", lambda assessment: started.append(assessment["id"]))
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Run lifecycle",
+                "objective": "Exercise assessment run state transitions",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+
+        first_run = client.post(f"/api/assessments/{aid}/run")
+        assert first_run.status_code == 202
+        assert first_run.json()["status"] == "running"
+        assert started == [aid]
+
+        duplicate_run = client.post(f"/api/assessments/{aid}/run")
+        assert duplicate_run.status_code == 409
+
+        with connect() as db:
+            db.execute(
+                "UPDATE assessments SET status='complete' WHERE id=?",
+                (aid,),
+            )
+        completed_run = client.post(f"/api/assessments/{aid}/run")
+        assert completed_run.status_code == 409
+
+        detail = client.get(f"/api/assessments/{aid}").json()
+        titles = [item["title"] for item in detail["events"]]
+        assert "Execution queued" in titles
+        assert detail["assessment"]["status"] == "complete"
+
+
+def test_run_queue_rejection_is_persisted_as_needs_attention(tmp_path, monkeypatch):
+    import app.main as main_module
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "queue-rejected.db"))
+
+    def reject_start(_assessment):
+        raise RuntimeError("worker already registered")
+
+    monkeypatch.setattr(main_module, "start_assessment", reject_start)
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Queue rejection",
+                "objective": "Persist worker queue rejection safely",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+
+        response = client.post(f"/api/assessments/{aid}/run")
+        assert response.status_code == 409
+
+        detail = client.get(f"/api/assessments/{aid}").json()
+        assert detail["assessment"]["status"] == "needs_attention"
+        assert any(event["title"] == "Execution queue rejected" for event in detail["events"])
+
+
+def test_cancel_endpoint_requires_active_task_and_records_request(tmp_path, monkeypatch):
+    import app.main as main_module
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "cancel-api.db"))
+    cancelled = []
+    monkeypatch.setattr(main_module, "cancel_assessment", lambda aid: cancelled.append(aid) or True)
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Cancel lifecycle",
+                "objective": "Exercise cancellation endpoint behavior",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+
+        not_running = client.post(f"/api/assessments/{aid}/cancel")
+        assert not_running.status_code == 409
+
+        with connect() as db:
+            db.execute("UPDATE assessments SET status='running' WHERE id=?", (aid,))
+
+        response = client.post(f"/api/assessments/{aid}/cancel")
+        assert response.status_code == 200
+        assert response.json()["status"] == "cancellation_requested"
+        assert cancelled == [aid]
+
+        monkeypatch.setattr(main_module, "cancel_assessment", lambda _aid: False)
+        repeated = client.post(f"/api/assessments/{aid}/cancel")
+        assert repeated.status_code == 409
+
+
+def test_assessment_event_cursor_is_ordered_and_bounded(tmp_path, monkeypatch):
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "event-cursor.db"))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Event cursor",
+                "objective": "Verify ordered incremental event retrieval",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+
+        with connect() as db:
+            for index in range(260):
+                db.execute(
+                    "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+                    (aid, f"2026-01-01T00:00:{index % 60:02d}+00:00",
+                     "test", f"event-{index}", "fixture"),
+                )
+
+        first_page = client.get(f"/api/assessments/{aid}/events")
+        assert first_page.status_code == 200
+        assert len(first_page.json()) == 250
+        last_id = first_page.json()[-1]["id"]
+
+        second_page = client.get(f"/api/assessments/{aid}/events", params={"after": last_id})
+        assert second_page.status_code == 200
+        assert len(second_page.json()) == 10
+        assert second_page.json()[0]["id"] > last_id
