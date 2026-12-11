@@ -26,6 +26,8 @@ def _resolve_lab_hostname(target: str) -> str:
         raise ScannerError("Hostname must resolve to exactly one address; ambiguous DNS results are denied.")
 
     address = next(iter(answers))
+    if address.version != 4:
+        raise ScannerError("Hostname must resolve to an IPv4 address; IPv6 results are denied.")
     if not (address.is_private or address.is_loopback or address.is_link_local):
         raise ScannerError("Hostname resolution includes a non-private address; live execution denied.")
     return str(address)
@@ -37,6 +39,8 @@ async def discover(target: str, scope: Scope):
 
     try:
         address = ipaddress.ip_address(target)
+        if address.version != 4:
+            raise ScannerError("Explicit IP target must be IPv4; IPv6 live execution is denied.")
         if not (address.is_private or address.is_loopback or address.is_link_local):
             raise ScannerError("Explicit IP target is not private, loopback, or link-local; live execution denied.")
         scan_target = str(address)
