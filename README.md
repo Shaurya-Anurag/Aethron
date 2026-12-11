@@ -105,6 +105,7 @@ app/
   agent.py         constrained autonomous loop + Bifrost
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
+  evaluation.py    Deterministic policy evaluation CLI
   templates/       console shell
   static/          visual system and client interactions
 examples/          sample scope
