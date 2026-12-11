@@ -26,15 +26,32 @@ def test_planner_rejects_out_of_scope_target():
         validate_proposal(proposal, ["127.0.0.1"], [])
 
 
-def test_planner_rejects_repeated_target():
+def test_repeated_target_selects_next_uninspected_authorized_target():
     proposal = ActionProposal(action="discover_services", target="127.0.0.1")
 
-    with pytest.raises(ValueError, match="already been inspected"):
-        validate_proposal(
-            proposal,
-            ["127.0.0.1"],
-            [{"address": "127.0.0.1", "ports": []}],
-        )
+    result = validate_proposal(
+        proposal,
+        ["127.0.0.1", "127.0.0.2"],
+        [{"address": "127.0.0.1", "ports": []}],
+    )
+
+    assert result.action == "discover_services"
+    assert result.target == "127.0.0.2"
+    assert "repeated an already inspected target" in result.rationale
+
+
+def test_repeated_target_stops_when_all_targets_are_inspected():
+    proposal = ActionProposal(action="discover_services", target="127.0.0.1")
+
+    result = validate_proposal(
+        proposal,
+        ["127.0.0.1"],
+        [{"address": "127.0.0.1", "ports": []}],
+    )
+
+    assert result.action == "stop"
+    assert result.target is None
+    assert "all explicitly authorized targets are inspected" in result.rationale
 
 
 def test_stop_proposal_must_not_include_target():
@@ -55,7 +72,7 @@ def test_premature_stop_is_overridden_with_next_authorized_target():
 
     assert result.action == "discover_services"
     assert result.target == "127.0.0.1"
-    assert "Deterministic policy overrode premature stop" in result.rationale
+    assert "proposed stopping before the scope was exhausted" in result.rationale
 
 
 def test_stop_is_accepted_when_all_targets_are_inspected():
