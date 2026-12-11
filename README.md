@@ -107,15 +107,7 @@ Useful endpoints:
 
 ## Verified validation baseline
 
-As of the GitHub Actions validation on code commit `6d1b6c3` (2026-12-12): **110 tests passed**, **94.69% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning on both Python 3.11.18 and 3.12.16. The dependency audit passed after the pytest security update, and the deterministic policy suite passed all 8 defined cases. The subsequent branch commit `4ee6ce0` changes README wording only. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability.
-
-Run the fixed deterministic policy evaluation suite with:
-
-```bash
-python -m app.evaluation --output artifacts/policy-evaluation.json
-```
-
-This finite regression suite measures policy-validator conformance only. It does not measure LLM quality, vulnerability detection accuracy, or general security effectiveness.
+As of the GitHub Actions validation on code commit `6d1b6c3` (2026-12-12): **110 tests passed**, **94.69% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning on both Python 3.11.18 and 3.12.16. The dependency audit passed after the pytest security update, and the deterministic policy suite passed all 8 defined cases. The subsequent branch commits add the loopback repeatability runner, its tests, and documentation; the current CI run is validating those additions. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability.
 
 ## Project layout
 ```text
@@ -130,10 +122,10 @@ app/
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
   evaluation.py    Deterministic policy evaluation CLI
-scripts/
-  validate_localhost.py  Loopback-only live repeatability runner
   templates/       console shell
   static/          visual system and client interactions
+scripts/
+  validate_localhost.py  Loopback-only live repeatability runner
 examples/          sample scope
-tests/             policy and planner tests
+tests/             policy and validation tests
 ```
