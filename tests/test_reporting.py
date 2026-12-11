@@ -62,3 +62,26 @@ def test_report_includes_immutable_observation_details_for_findings():
     assert "Observation `obs-123`" in report
     assert "ExampleTLS 2.4" in report
     assert "Source observation detail: 127.0.0.1 TCP/443" in report
+
+def test_report_explains_research_classification_and_excerpt_limits():
+    assessment = {"name": "Research provenance", "status": "complete", "id": "research-1",
+                  "objective": "Review reference metadata", "scope_text": "127.0.0.1"}
+    events = [{
+        "at": "2026-12-12T00:00:00+00:00", "kind": "research",
+        "title": "Research", "detail": json.dumps({"references": [{
+            "title": "CVE entry", "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-1234",
+            "verification_status": "unverified_reference",
+            "source_category": "known_security_database_location",
+            "source_host": "nvd.nist.gov",
+            "product_term_match": True, "service_term_match": False,
+            "exact_version_in_returned_excerpt": True,
+            "relevance_status": "product_and_version_in_excerpt",
+        }]})
+    }]
+    report = build_report(assessment, [], [], events)
+    assert "first 700 characters" in report
+    assert "URL-pattern hints" in report
+    assert "known_security_database_location (nvd.nist.gov)" in report
+    assert "version in returned excerpt: True" in report
+    assert "not verified vulnerabilities" in report
+}
