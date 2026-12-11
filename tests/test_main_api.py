@@ -265,3 +265,28 @@ def test_finding_decision_rejects_invalid_payload_and_missing_finding(client):
         json={"decision": "pending", "note": "short"},
     )
     assert invalid.status_code == 422
+
+
+def test_finding_unique_index_race_falls_back_to_existing_finding(client, monkeypatch):
+    import app.main as main
+
+    aid = create_assessment(client)
+    add_observation(aid)
+    first = client.post(f"/api/assessments/{aid}/findings", json=finding_payload())
+    assert first.status_code == 200
+
+    original_one = main.one
+    force_initial_miss = True
+
+    def simulate_preinsert_race(query, params=()):
+        nonlocal force_initial_miss
+        if "SELECT id,status FROM findings" in query and force_initial_miss:
+            force_initial_miss = False
+            return None
+        return original_one(query, params)
+
+    monkeypatch.setattr(main, "one", simulate_preinsert_race)
+    response = client.post(f"/api/assessments/{aid}/findings", json=finding_payload())
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["existing_finding_id"] == first.json()["id"]
