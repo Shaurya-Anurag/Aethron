@@ -45,6 +45,7 @@ def build_report(assessment, hosts, findings, events):
     for finding in findings:
         lines.extend([
             f"### [{finding['severity'].upper()}] {finding['title']}",
+            f"- Finding ID: `{finding['id']}`",
             f"- Host: {finding['host']}",
             f"- Service: {finding['service']}",
             f"- Confidence: {finding['confidence']}",
