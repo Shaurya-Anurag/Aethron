@@ -38,7 +38,8 @@ def _version_matches(content: str, version: str) -> bool:
     version = (version or "").strip()
     if not version:
         return False
-    pattern = rf"(?<![A-Za-z0-9]){re.escape(version)}(?![A-Za-z0-9])"
+    # Dots are version separators too: 1.2.3 must not match 1.2.3.4.
+    pattern = rf"(?<![A-Za-z0-9.]){re.escape(version)}(?![A-Za-z0-9.])"
     return re.search(pattern, content or "", flags=re.IGNORECASE) is not None
 
 
