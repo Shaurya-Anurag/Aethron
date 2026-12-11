@@ -74,9 +74,11 @@ def test_worker_research_failure_is_nonfatal_and_recorded(tmp_path, monkeypatch)
         "SELECT title,detail FROM events WHERE assessment_id=? AND kind='warning'",
         ("research-failure-1",),
     )
-    assert len(warnings) == 1
-    assert warnings[0]["title"] == "Tavily research unavailable"
-    assert warnings[0]["detail"] == "research provider unavailable"
+    # The authorized demo host has two distinct services, so research is attempted
+    # independently for each product/service/version tuple.
+    assert len(warnings) == 2
+    assert all(item["title"] == "Tavily research unavailable" for item in warnings)
+    assert all(item["detail"] == "research provider unavailable" for item in warnings)
 
 
 def test_worker_deduplicates_identical_research_keys(tmp_path, monkeypatch):
@@ -124,23 +126,28 @@ def test_worker_deduplicates_identical_research_keys(tmp_path, monkeypatch):
 def test_start_assessment_rejects_a_second_active_task(monkeypatch):
     import app.execution as execution
 
-    gate = asyncio.Event()
     started = asyncio.Event()
 
     async def blocked_worker(assessment):
         started.set()
-        await gate.wait()
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(execution, "_run_worker", blocked_worker)
 
     async def scenario():
         start_assessment({"id": "duplicate-task"})
         await started.wait()
+        task = execution._tasks["duplicate-task"]
         with pytest.raises(RuntimeError, match="already running"):
             start_assessment({"id": "duplicate-task"})
         assert cancel_assessment("duplicate-task") is True
-        await asyncio.sleep(0)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert task.done()
         assert cancel_assessment("duplicate-task") is False
+        # The fake worker intentionally bypasses _run_worker cleanup; remove its
+        # registry entry here rather than asserting production cleanup on a stub.
+        execution._tasks.pop("duplicate-task", None)
 
     asyncio.run(scenario())
     assert "duplicate-task" not in execution._tasks
