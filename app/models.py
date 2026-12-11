@@ -28,3 +28,10 @@ class FindingCreate(BaseModel):
     evidence: str = Field(min_length=10, max_length=12000)
     confidence: Literal["low", "medium", "high"]
     remediation: str = Field(min_length=10, max_length=4000)
+
+
+class FindingDecision(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    decision: Literal["validated", "rejected"]
+    note: str = Field(min_length=10, max_length=2000)
