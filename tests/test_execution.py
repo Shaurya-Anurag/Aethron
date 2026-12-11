@@ -197,3 +197,51 @@ def test_repeated_host_inventory_updates_snapshot_but_preserves_observation_hist
         {"port": 80, "service": "http", "version": "1.0"},
         {"port": 443, "service": "https", "version": "2.0"},
     ]
+
+def test_worker_persists_research_provenance_in_assessment_event(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "research-event.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "test-key")
+    init_db()
+    assessment = {
+        "id": "research-event-1", "name": "Research event integration",
+        "objective": "Verify reference metadata persistence",
+        "scope_text": "192.168.56.10", "mode": "demo",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "demo",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def fake_research(service, product, version):
+        return [{
+            "title": "Example advisory",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-1234",
+            "source_host": "nvd.nist.gov",
+            "source_category": "known_security_database_location",
+            "source_classification_basis": "URL host/path pattern only; not authenticated",
+            "product_term_match": True,
+            "exact_version_in_returned_excerpt": False,
+            "relevance_status": "product_in_excerpt",
+            "verification_status": "unverified_reference",
+        }]
+
+    monkeypatch.setattr("app.execution.remediation_research", fake_research)
+    asyncio.run(_run_worker(assessment))
+
+    stored = rows(
+        "SELECT detail FROM events WHERE assessment_id=? AND kind='research' ORDER BY id",
+        (assessment["id"],),
+    )
+    assert len(stored) == 2
+    for event in stored:
+        detail = json.loads(event["detail"])
+        reference = detail["references"][0]
+        assert detail["verification_policy"].startswith("Independently verify")
+        assert reference["source_category"] == "known_security_database_location"
+        assert reference["exact_version_in_returned_excerpt"] is False
+        assert reference["verification_status"] == "unverified_reference"
