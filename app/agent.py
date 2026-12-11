@@ -10,18 +10,40 @@ from .scanner import discover
 ACTIONS = {"discover_services"}
 
 
+def _next_uninspected_target(targets: list[str], observations: list[dict]) -> str | None:
+    completed_targets = {
+        item.get("address")
+        for item in observations
+        if item.get("address")
+    }
+    return next((target for target in targets if target not in completed_targets), None)
+
+
 def validate_proposal(
     proposal: ActionProposal,
     targets: list[str],
     observations: list[dict],
 ) -> ActionProposal:
-    """Apply deterministic policy checks to every model-produced proposal."""
+    """Apply deterministic policy checks and preserve progress over model preferences."""
     if proposal.action not in ACTIONS | {"stop"}:
         raise ValueError("Planner proposed an unsupported action.")
+
+    pending_target = _next_uninspected_target(targets, observations)
 
     if proposal.action == "stop":
         if proposal.target is not None:
             raise ValueError("A stop proposal must not specify a target.")
+        # The model is not the authority on whether operator-supplied scope is authorized.
+        # A stop cannot silently abandon targets that the operator explicitly supplied.
+        if pending_target is not None:
+            return ActionProposal(
+                action="discover_services",
+                target=pending_target,
+                rationale=(
+                    "Deterministic policy overrode premature stop: "
+                    "the next explicitly authorized target remains uninspected."
+                ),
+            )
         return proposal
 
     if proposal.target not in targets:
@@ -45,16 +67,9 @@ async def propose_next(
     observations: list,
     targets: list,
 ) -> ActionProposal:
-    """LLM proposes from a deliberately tiny catalogue; local fallback is deterministic."""
+    """LLM proposes from a deliberately tiny catalogue; local policy controls execution."""
     if not (settings.bifrost_base_url and settings.bifrost_model):
-        pending = next(
-            (
-                target
-                for target in targets
-                if not any(item.get("address") == target for item in observations)
-            ),
-            None,
-        )
+        pending = _next_uninspected_target(targets, observations)
         if pending:
             return ActionProposal(
                 action="discover_services",
@@ -68,10 +83,15 @@ async def propose_next(
 
     system = (
         "You are AETHRON, a security assessment planner operating only in an isolated authorized lab. "
+        "The operator has already explicitly authorized every entry in authorized_targets. "
+        "You are NOT responsible for deciding whether those supplied targets are authorized. "
+        "Do not reject a target merely because it is a loopback, private, or local address. "
         "Return one JSON object with action, target, rationale. Allowed actions: discover_services, stop. "
         "Never invent targets. Choose only from the supplied target list. Never choose a target that "
-        "already appears in observations. For stop, set target to null. Do not propose exploitation, "
-        "credential attacks, shell commands, persistence, or out-of-scope movement. Keep rationale concise."
+        "already appears in observations. Choose discover_services for an uninspected authorized target. "
+        "Choose stop only when every authorized target already appears in observations. "
+        "For stop, set target to null. Do not propose exploitation, credential attacks, shell commands, "
+        "persistence, or out-of-scope movement. Keep rationale concise."
     )
     payload = {
         "objective": objective,
