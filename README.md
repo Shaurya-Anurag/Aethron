@@ -56,7 +56,7 @@ GitHub Actions runs the test suite on Python 3.11 and 3.12, enforces a 90% cover
 
 `MODEL_REQUEST_TIMEOUT_SECONDS` controls the Bifrost request timeout in seconds. The default is 90 seconds to accommodate slower local inference; tune it to measured model latency rather than assuming cloud-model response times.
 
-`TAVILY_API_KEY` enables retrieval of defensive remediation references after a finding is recorded. Tavily is not used to scan targets, and no target IP is sent to it.
+`TAVILY_API_KEY` enables retrieval of defensive product/version references after service discovery. Tavily is not used to scan targets, and no target IP is sent to it. Retrieved references remain unverified analyst material and do not create findings.
 
 ## Scope file format
 Plain text, one entry per line. Supports IPv4 addresses, CIDRs, and explicit hostnames. Blank lines and `#` comments are ignored.
