@@ -155,3 +155,45 @@ def test_service_observations_are_immutable(tmp_path, monkeypatch):
 
     stored = rows("SELECT version FROM service_observations WHERE id='obs-1'")
     assert stored == [{"version": "1.0"}]
+
+
+def test_repeated_host_inventory_updates_snapshot_but_preserves_observation_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "repeated-observations.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "repeat-scan-1", "name": "Repeated scan", "objective": "Preserve scan history",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"], assessment["scope_text"],
+             "running", "live", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def repeated_inventory(run_assessment, assessment_arg, emit):
+        save_host = assessment_arg["save_host"]
+        await save_host({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 80, "protocol": "tcp", "state": "open", "service": "http",
+             "product": "ExampleServer", "version": "1.0", "extra": ""},
+        ]})
+        await save_host({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 443, "protocol": "tcp", "state": "open", "service": "https",
+             "product": "ExampleTLS", "version": "2.0", "extra": ""},
+        ]})
+
+    monkeypatch.setattr("app.execution.run_assessment", repeated_inventory)
+    asyncio.run(_run_worker(assessment))
+
+    hosts = rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],))
+    assert len(hosts) == 1
+    assert '"port": 443' in hosts[0]["ports_json"]
+    observations = rows(
+        "SELECT port,service,version FROM service_observations WHERE assessment_id=? ORDER BY rowid",
+        (assessment["id"],),
+    )
+    assert observations == [
+        {"port": 80, "service": "http", "version": "1.0"},
+        {"port": 443, "service": "https", "version": "2.0"},
+    ]
