@@ -10,7 +10,8 @@ AETHRON is an isolated-lab autonomous security assessment prototype built around
 - JSON API for assessment detail, event stream polling, host inventory, health checks, cancellation, and report export.
 - Scope-file parser for IPv4 addresses, CIDRs, and explicit hostnames; every requested target is checked before execution.
 - Nmap TCP connect/service discovery adapter. No arbitrary shell tool, exploit payloads, credential attacks, or out-of-scope pivoting.
-- Agent loop that observes discovery output, asks Bifrost for a constrained next-step proposal, validates it against a fixed action schema, and executes only approved actions.
+- Agent loop that observes discovery output, asks Bifrost for a constrained next-step proposal, validates the action and target deterministically, rejects repeated targets, and executes only approved actions.
+- Configurable Bifrost request timeout for slower local inference deployments.
 - Tavily integration for post-discovery defensive remediation research, never for target discovery or authorization.
 - Evidence-backed findings and Markdown report export.
 - Demo mode with synthetic lab data, clearly labelled as simulated.
@@ -36,6 +37,8 @@ Open http://127.0.0.1:8000
 
 ## Configure integrations
 `BIFROST_BASE_URL` should be the OpenAI-compatible chat-completions base URL exposed by your Bifrost deployment (often ending in `/v1`). `BIFROST_API_KEY` and `BIFROST_MODEL` are deployment-specific. If absent, the agent uses a deterministic local planner; the UI makes the mode visible.
+
+`MODEL_REQUEST_TIMEOUT_SECONDS` controls the Bifrost request timeout in seconds. The default is 90 seconds to accommodate slower local inference; tune it to measured model latency rather than assuming cloud-model response times.
 
 `TAVILY_API_KEY` enables retrieval of defensive remediation references after a finding is recorded. Tavily is not used to scan targets, and no target IP is sent to it.
 
@@ -64,7 +67,7 @@ Useful endpoints:
 
 ## Current limitations (intentional)
 - Discovery uses Nmap TCP connect scans with service/version detection. UDP, OS fingerprinting, exploitation, credential testing, and lateral movement are not implemented.
-- The LLM is a planner, not an executor. It can choose only from the narrow action catalogue in `app/agent.py`.
+- The LLM is a planner, not an executor. It can choose only from the narrow action catalogue in `app/agent.py`. Deterministic checks reject unsupported actions, targets outside the authorized inventory, repeated target proposals, and stop proposals carrying a target.
 - CVE matching is not inferred from banners alone. Findings remain observations until validated with reliable evidence.
 - The judging lab's actual scope format, target interface, and objective protocol are not included in the supplied statement. Add a lab-specific adapter once the organizer provides those details.
 
@@ -83,5 +86,5 @@ app/
   templates/       console shell
   static/          visual system and client interactions
 examples/          sample scope
- tests/            policy tests
+tests/             policy and planner tests
 ```
