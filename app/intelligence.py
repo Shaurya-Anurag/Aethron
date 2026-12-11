@@ -63,7 +63,9 @@ def _classify_source(url: str) -> tuple[str, str]:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().rstrip(".")
     path = (parsed.path or "").lower()
-    if host in _KNOWN_SECURITY_DATABASE_HOSTS:
+    if host in _KNOWN_SECURITY_DATABASE_HOSTS and host not in {"ubuntu.com", "www.ubuntu.com"}:
+        return "known_security_database_location", host
+    if host in {"ubuntu.com", "www.ubuntu.com"} and (path.startswith("/security/") or path.startswith("/usn/")):
         return "known_security_database_location", host
     if host == "github.com" and (
         path.startswith("/advisories/") or path.startswith("/security/advisories/")
