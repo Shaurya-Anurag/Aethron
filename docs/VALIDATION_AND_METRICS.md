@@ -4,14 +4,20 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-As of the latest user-run test execution:
-- Automated tests: **58 passed**, **1 existing Starlette/httpx deprecation warning**, in **8.50 seconds**.
+As of the user-run validation on 2026-12-12 at commit `c1bc0b6` (before the latest hardening/evaluation batch):
+- Automated tests: **101 passed**, **1 existing Starlette/httpx deprecation warning**, in **11.87 seconds** with coverage enabled.
+- Branch-aware coverage report: **94% total**; `app/main.py` 95%, `app/execution.py` 95%, `app/agent.py` 95%, `app/reporting.py` 94%, `app/scanner.py` 93%, `app/intelligence.py` 90%.
+- The latest scanner hardening, evaluation harness, CI workflow and additional tests have not yet been run by the user or CI; do not fold them into this baseline.
 - One completed live localhost integration assessment was previously verified.
 - That assessment recorded **5 open TCP services** and **5 immutable service observations**.
 - One informational finding was created and analyst-validated as an accurate observation, not a vulnerability.
 - Two localhost runs previously returned the same five-service inventory. This is repeatability evidence for that environment, not a general accuracy benchmark.
 
 These values are environment-specific and should be refreshed before a final release.
+
+## Deterministic policy evaluation
+
+Run `python -m app.evaluation --output artifacts/policy-evaluation.json` to execute the fixed policy case suite and write a machine-readable result. The suite covers an authorized proposal, out-of-inventory target, unsupported action, repeated target with remaining scope, repeated target after scope exhaustion, premature stop, valid stop, and stop-with-target rejection. Its pass rate measures conformance to those eight defined cases only. It is not an LLM benchmark, vulnerability detection metric, or proof of general security. The CI workflow runs this evaluator and uploads the JSON artifact.
 
 ## Metrics to collect
 
