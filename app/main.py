@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 
 from .config import settings
 from .database import init_db, connect, rows, one
-from .models import AssessmentCreate
+from .models import AssessmentCreate, FindingCreate
 from .scope import parse_scope
 from .reporting import build_report
 from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments
@@ -173,21 +173,40 @@ async def report(aid: str):
 
 
 @app.post("/api/assessments/{aid}/findings")
-async def add_finding(aid: str, payload: dict):
+async def add_finding(aid: str, payload: FindingCreate):
     if not one("SELECT id FROM assessments WHERE id=?", (aid,)):
         raise HTTPException(404, "Assessment not found.")
-    required = ["title", "severity", "host", "service", "evidence", "confidence", "remediation"]
-    if any(not isinstance(payload.get(key), str) or not payload[key].strip() for key in required):
-        raise HTTPException(422, "All finding fields are required.")
-    if payload["severity"] not in ("critical", "high", "medium", "low", "informational"):
-        raise HTTPException(422, "Invalid severity.")
+    host = one(
+        "SELECT ports_json FROM hosts WHERE assessment_id=? AND address=?",
+        (aid, payload.host),
+    )
+    if not host:
+        raise HTTPException(422, "Finding host must match an observed host in this assessment.")
+    observed_services = {
+        str(port.get("port")): port
+        for port in json.loads(host["ports_json"])
+    }
+    matched = next(
+        (
+            port for port in observed_services.values()
+            if payload.service in {
+                port.get("service", ""),
+                f"TCP/{port.get('port')}",
+                f"{port.get('service', '')} (TCP/{port.get('port')})",
+            }
+        ),
+        None,
+    )
+    if matched is None:
+        raise HTTPException(422, "Finding service must match a recorded TCP service on the observed host.")
+
     fid = uuid.uuid4().hex[:10]
     with connect() as db:
         db.execute(
             "INSERT INTO findings VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (fid, aid, payload["title"], payload["severity"], payload["host"],
-             payload["service"], payload["evidence"], payload["confidence"],
-             payload["remediation"], "needs_validation"),
+            (fid, aid, payload.title, payload.severity, payload.host,
+             payload.service, payload.evidence, payload.confidence,
+             payload.remediation, "needs_validation"),
         )
-    event(aid, "evidence", "Finding recorded", f"{payload['severity'].upper()} · {payload['title']} · marked needs_validation.")
+    event(aid, "evidence", "Finding recorded", f"{payload.severity.upper()} · {payload.title} · marked needs_validation.")
     return {"id": fid, "status": "needs_validation"}
