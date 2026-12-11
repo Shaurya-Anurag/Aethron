@@ -4,6 +4,8 @@ __pycache__/
 *.pyo
 .pytest_cache/
 *.egg-info/
+.coverage
+.coverage.*
 
 # Virtual environments
 .venv/
@@ -19,6 +21,9 @@ env/
 *.db
 *.sqlite
 *.sqlite3
+
+# Local validation and generated artifacts
+artifacts/
 
 # Editors and OS
 .vscode/
