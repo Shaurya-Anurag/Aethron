@@ -95,7 +95,7 @@ def test_same_vendor_but_different_product_is_not_a_match(monkeypatch):
 
     assert len(results) == 1
     assert results[0]["product_term_match"] is False
-    assert results[0]["relevance_status"] == "version_only"
+    assert results[0]["relevance_status"] == "weak_or_unmatched"
 
 
 def test_dotted_version_does_not_match_longer_patch_version(monkeypatch):
