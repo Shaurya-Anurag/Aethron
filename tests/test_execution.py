@@ -172,7 +172,7 @@ def test_repeated_host_inventory_updates_snapshot_but_preserves_observation_hist
              "running", "live", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
         )
 
-    async def repeated_inventory(run_assessment, assessment_arg, emit):
+    async def repeated_inventory(assessment_arg, emit):
         save_host = assessment_arg["save_host"]
         await save_host({"address": "127.0.0.1", "state": "up", "ports": [
             {"port": 80, "protocol": "tcp", "state": "open", "service": "http",
