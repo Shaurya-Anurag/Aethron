@@ -67,9 +67,22 @@ async def discover(target: str, scope: Scope):
             timeout=settings.scan_timeout_seconds,
         )
     except asyncio.TimeoutError as exc:
-        process.kill()
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
         await process.communicate()
         raise ScannerError("Discovery timed out; no result was accepted.") from exc
+    except asyncio.CancelledError:
+        # Cancelling the parent assessment must not orphan the Nmap child process.
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await process.communicate()
+        raise
 
     if process.returncode not in (0, 1):
         raise ScannerError(stderr.decode(errors="replace")[-1200:] or "Nmap failed.")
