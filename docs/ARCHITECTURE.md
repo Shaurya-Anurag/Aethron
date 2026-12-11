@@ -19,6 +19,7 @@ AETHRON is a local-first security assessment prototype combining constrained AI-
 | Persistence (app/database.py) | SQLite records for assessments, events, host snapshots, immutable service observations and findings |
 | Research (app/intelligence.py) | Optional Tavily retrieval for defensive references; labels relevance and provenance without validating vulnerabilities |
 | Reporting (app/reporting.py) | Produces Markdown distinguishing observations, findings, research references and activity |
+| Policy evaluator (app/evaluation.py) | Runs a fixed, machine-readable regression suite against deterministic planner-policy cases |
 
 ## Assessment flow
 
@@ -26,7 +27,7 @@ AETHRON is a local-first security assessment prototype combining constrained AI-
 2. Scope parsing accepts IPv4 addresses, IPv4 CIDRs and explicit hostnames. Live execution currently requires an explicit target inventory; CIDRs are not expanded into scan targets.
 3. The planner receives the objective, authorized target list and prior observations. It can propose only discover_services or stop.
 4. Deterministic validation rejects unsupported actions and out-of-inventory targets. Repeated targets and premature stop proposals are handled without allowing the planner to bypass the target inventory.
-5. The scanner authorizes the exact supplied target before DNS or network activity. Explicit hostnames are resolved once and must resolve to exactly one private, loopback or link-local address.
+5. The scanner authorizes the exact supplied target before DNS or network activity. Explicit IPv4 targets must themselves be private, loopback or link-local. Explicit hostnames are resolved once and must resolve to exactly one private, loopback or link-local address; Nmap receives the pinned address.
 6. Nmap is invoked without a shell and with fixed arguments: -sT -sV --version-light -Pn --top-ports 1000 -oX -. User input cannot add Nmap flags.
 7. Host inventory is retained as the latest snapshot. Each discovered service is separately appended to service_observations; database triggers reject updates and deletes.
 8. Findings must match an immutable TCP observation from the same assessment and an in-scope host. New findings start as needs_validation; an analyst can validate or reject them with a review note.
