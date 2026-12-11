@@ -114,6 +114,7 @@ async def run(aid: str):
     except RuntimeError as exc:
         with connect() as db:
             db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", ("needs_attention", now(), aid))
+        event(aid, "warning", "Execution queue rejected", str(exc)[:500])
         raise HTTPException(409, str(exc))
     return {"status": "running", "id": aid}
 
