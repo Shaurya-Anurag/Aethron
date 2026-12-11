@@ -107,7 +107,7 @@ Useful endpoints:
 
 ## Verified validation baseline
 
-As of the GitHub Actions validation on code commit `6d1b6c3` (2026-12-12): **110 tests passed**, **94.69% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning on both Python 3.11.18 and 3.12.16. The dependency audit passed after the pytest security update, and the deterministic policy suite passed all 8 defined cases. The subsequent branch commits add the loopback repeatability runner, its tests, and documentation; the current CI run is validating those additions. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability.
+As of the GitHub Actions validation on code commit `27ca319` (2026-12-12): **118 tests passed**, **94.69% branch-aware coverage**, and one non-blocking Starlette/httpx deprecation warning on both Python 3.11.18 and 3.12.16. The dependency audit passed after the pytest security update, and the deterministic policy suite passed all 8 defined cases. CI also compiled the loopback validation utility and passed its tests. The current branch adds only documentation corrections and removal of an unused import after that CI run. A previously verified localhost integration assessment recorded five open TCP services as five immutable observations. One informational finding was reviewed as an accurate service observation, not as a vulnerability.
 
 ## Project layout
 ```text
