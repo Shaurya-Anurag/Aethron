@@ -5,7 +5,12 @@ import pytest
 
 from app.config import settings
 from app.scope import parse_scope
-from app.scanner import ScannerError, discover
+from app.scanner import (
+    MAX_NMAP_STDERR_BYTES,
+    MAX_NMAP_XML_BYTES,
+    ScannerError,
+    discover,
+)
 
 
 EMPTY_HOST_XML = b"""<?xml version="1.0"?>
@@ -290,5 +295,47 @@ def test_scanner_timeout_kills_and_reaps_subprocess(monkeypatch):
         asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
 
     assert started.is_set()
+    assert process.kill_called
+    assert process.wait_called
+
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_message"),
+    [
+        (
+            b"x" * (MAX_NMAP_XML_BYTES + 1),
+            b"",
+            "Scanner XML exceeded",
+        ),
+        (
+            EMPTY_HOST_XML,
+            b"x" * (MAX_NMAP_STDERR_BYTES + 1),
+            "Scanner stderr exceeded",
+        ),
+    ],
+)
+def test_scanner_output_limit_kills_and_reaps_subprocess(
+    monkeypatch, stdout, stderr, expected_message
+):
+    process = FakeProcess(
+        stdout=stdout,
+        stderr=stderr,
+        returncode=None,
+    )
+
+    monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(
+        "app.scanner.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+
+    with pytest.raises(ScannerError, match=expected_message):
+        asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
+
     assert process.kill_called
     assert process.wait_called
