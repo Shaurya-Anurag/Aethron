@@ -31,6 +31,21 @@ def _event(aid: str, kind: str, title: str, detail: str):
         )
 
 
+def _transition(aid: str, status: str, kind: str, title: str, detail: str):
+    """Commit an assessment state change and its audit event atomically."""
+    with connect() as db:
+        cursor = db.execute(
+            "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
+            (status, _now(), aid),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Assessment state transition referenced an unknown assessment.")
+        db.execute(
+            "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+            (aid, _now(), kind, title, detail),
+        )
+
+
 async def _run_worker(assessment: dict):
     aid = assessment["id"]
 
@@ -156,27 +171,20 @@ async def _run_worker(assessment: dict):
                     except Exception as exc:
                         await emit("warning", "Tavily research unavailable", str(exc)[:300])
 
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("complete", _now(), aid),
-            )
-        _event(aid, "system", "Assessment completed", "Execution finished. Review observations and validate findings.")
+        _transition(
+            aid, "complete", "system", "Assessment completed",
+            "Execution finished. Review observations and validate findings.",
+        )
     except asyncio.CancelledError:
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("cancelled", _now(), aid),
-            )
-        _event(aid, "warning", "Assessment cancelled", "Execution was cancelled by the operator.")
+        _transition(
+            aid, "cancelled", "warning", "Assessment cancelled",
+            "Execution was cancelled by the operator.",
+        )
         raise
     except Exception as exc:
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("needs_attention", _now(), aid),
-            )
-        _event(aid, "warning", "Execution halted", str(exc)[:1000])
+        _transition(
+            aid, "needs_attention", "warning", "Execution halted", str(exc)[:1000],
+        )
     finally:
         _tasks.pop(aid, None)
 
@@ -201,12 +209,20 @@ def cancel_assessment(aid: str) -> bool:
 def recover_interrupted_assessments():
     """Fail closed after a process restart; never mark an interrupted run complete."""
     with connect() as db:
-        cursor = db.execute(
-            "UPDATE assessments SET status=?,updated_at=? WHERE status=?",
-            ("needs_attention", _now(), "running"),
-        )
-        count = cursor.rowcount
-    if count:
-        # A global event cannot be linked to a single assessment; status is authoritative.
-        return count
-    return 0
+        interrupted = db.execute(
+            "SELECT id FROM assessments WHERE status=? ORDER BY id", ("running",)
+        ).fetchall()
+        for row in interrupted:
+            aid = row["id"]
+            db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
+                ("needs_attention", _now(), aid, "running"),
+            )
+            db.execute(
+                "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+                (
+                    aid, _now(), "warning", "Assessment interrupted",
+                    "Process restart detected while assessment was running; outcome requires operator review.",
+                ),
+            )
+    return len(interrupted)
