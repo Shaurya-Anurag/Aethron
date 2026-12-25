@@ -339,3 +339,51 @@ def test_scanner_output_limit_kills_and_reaps_subprocess(
 
     assert process.kill_called
     assert process.wait_called
+
+
+
+def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
+    async def run_cancelled_scan():
+        read_started = asyncio.Event()
+        process_exited = asyncio.Event()
+
+        class BlockingStream:
+            async def read(self, size):
+                read_started.set()
+                await process_exited.wait()
+                return b""
+
+        class HangingProcess(FakeProcess):
+            def __init__(self):
+                super().__init__(stdout=b"", stderr=b"", returncode=None)
+                self.stdout = BlockingStream()
+                self.stderr = BlockingStream()
+
+            def kill(self):
+                super().kill()
+                process_exited.set()
+
+        process = HangingProcess()
+        monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
+
+        async def fake_create_subprocess_exec(*args, **kwargs):
+            return process
+
+        monkeypatch.setattr(
+            "app.scanner.asyncio.create_subprocess_exec",
+            fake_create_subprocess_exec,
+        )
+
+        task = asyncio.create_task(
+            discover("127.0.0.1", parse_scope("127.0.0.1"))
+        )
+        await read_started.wait()
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert process.kill_called
+        assert process.wait_called
+
+    asyncio.run(run_cancelled_scan())
