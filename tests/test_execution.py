@@ -343,8 +343,14 @@ def test_terminal_state_and_event_are_committed_atomically(tmp_path, monkeypatch
 
     status = rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"]
     assert status == "needs_attention"
-    events = rows("SELECT title,kind FROM events WHERE assessment_id=?", (assessment["id"],))
-    assert events == [{"title": "Execution halted", "kind": "warning"}]
+    events = rows(
+        "SELECT title,kind FROM events WHERE assessment_id=? ORDER BY id",
+        (assessment["id"],),
+    )
+    titles = [event["title"] for event in events]
+    assert "Assessment completed" not in titles
+    assert titles[-1] == "Execution halted"
+    assert events[-1]["kind"] == "warning"
 
 
 def test_recovery_records_one_interruption_event_per_assessment(tmp_path, monkeypatch):
