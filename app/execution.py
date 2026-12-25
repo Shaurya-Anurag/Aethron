@@ -12,6 +12,7 @@ from .config import settings
 from .database import connect, rows
 from .agent import run_assessment
 from .scope import parse_scope
+from .scanner import MAX_SERVICE_FIELD_LENGTH
 from .intelligence import remediation_research
 
 _tasks: dict[str, asyncio.Task] = {}
@@ -37,6 +38,39 @@ async def _run_worker(assessment: dict):
         _event(aid, kind, title, detail)
 
     async def save_host(result):
+        # Treat adapter output as untrusted at the persistence boundary, even
+        # though the production scanner also validates its own XML.
+        scope = parse_scope(assessment["scope_text"])
+        if not isinstance(result, dict):
+            raise ValueError("Scanner result must be an object.")
+        address = result.get("address")
+        if not isinstance(address, str) or not address.strip() or not scope.allows(address):
+            raise ValueError("Scanner result address is missing or outside the authorized scope.")
+        if result.get("state") not in {"up", "down", "unknown"}:
+            raise ValueError("Scanner result contains an unsupported host state.")
+        ports = result.get("ports")
+        if not isinstance(ports, list) or len(ports) > 1000:
+            raise ValueError("Scanner result contains an invalid service list.")
+        seen_services = set()
+        for service in ports:
+            if not isinstance(service, dict):
+                raise ValueError("Scanner result contains a malformed service record.")
+            port = service.get("port")
+            protocol = service.get("protocol", "tcp")
+            if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+                raise ValueError("Scanner result contains an invalid port number.")
+            if protocol not in {"tcp", "udp"}:
+                raise ValueError("Scanner result contains an unsupported transport protocol.")
+            identity = (protocol, port)
+            if identity in seen_services:
+                raise ValueError("Scanner result contains a duplicate service record.")
+            seen_services.add(identity)
+            if service.get("state", "open") != "open":
+                raise ValueError("Only open service observations may be persisted.")
+            for field in ("service", "product", "version", "extra"):
+                value = service.get(field, "unknown" if field == "service" else "")
+                if not isinstance(value, str) or len(value) > MAX_SERVICE_FIELD_LENGTH:
+                    raise ValueError("Scanner result contains invalid service metadata.")
         # Keep the host's latest inventory for the UI, but append immutable
         # per-service observations for evidence provenance.
         with connect() as db:
