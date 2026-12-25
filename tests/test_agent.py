@@ -286,12 +286,10 @@ def test_run_assessment_overrides_premature_stop_even_if_planner_returns_raw_pro
     calls = []
     saved = []
     events = []
-    proposals = [
-        ActionProposal(action="stop", target=None, rationale="Stop early."),
-    ]
-
     async def raw_planner(*args, **kwargs):
-        return proposals.pop(0)
+        # Keep proposing premature stop; orchestration policy must override it
+        # until every explicitly authorized target has been inspected.
+        return ActionProposal(action="stop", target=None, rationale="Stop early.")
 
     async def fake_discover(target, scope):
         calls.append(target)
@@ -324,11 +322,10 @@ def test_run_assessment_overrides_premature_stop_even_if_planner_returns_raw_pro
 def test_run_assessment_recovers_from_repeated_planner_target(monkeypatch):
     calls = []
     events = []
-    planner_targets = iter(["127.0.0.1", "127.0.0.1"])
-
     async def repeated_planner(*args, **kwargs):
-        target = next(planner_targets)
-        return ActionProposal(action="discover_services", target=target)
+        # Deliberately repeat the first target forever. Deterministic policy
+        # should redirect to the next target, then stop after completion.
+        return ActionProposal(action="discover_services", target="127.0.0.1")
 
     async def fake_discover(target, scope):
         calls.append(target)
