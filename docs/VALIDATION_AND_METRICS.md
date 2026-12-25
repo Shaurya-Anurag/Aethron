@@ -77,3 +77,8 @@ These are proposed gates:
 - Do not claim coverage until a coverage tool has measured it.
 - Do not claim performance improvement without a baseline comparison.
 - Do not turn evaluation targets into achievements before collecting results.
+
+
+## Research extension status
+
+The `research/security-evaluation-v1` branch introduces a research evaluation plan, versioned threat-case taxonomy, and structured allow-decision events. It also tightens the planner proposal model to reject unknown fields and bound action, target and rationale lengths. These are implementation changes, not yet measured results. The adversarial scenario taxonomy is currently a protocol scaffold: do not report adversarial robustness, architecture-comparison results, prompt-injection resistance, tool-output manipulation resistance, or benchmark completion until boundary-specific tests and raw CI artifacts exist. The policy event records allow decisions only; structured deny records remain outstanding. SQLite events remain mutable by a privileged database operator.
