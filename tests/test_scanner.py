@@ -123,7 +123,7 @@ def test_scanner_rejects_explicit_public_ip_even_when_listed_in_scope(monkeypatc
         forbidden_create_subprocess_exec,
     )
 
-    with pytest.raises(ScannerError, match="not private, loopback, or link-local"):
+    with pytest.raises(ScannerError, match="outside RFC 1918, loopback, and link-local"):
         asyncio.run(discover("8.8.8.8", parse_scope("8.8.8.8")))
 
 
