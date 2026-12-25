@@ -13,9 +13,11 @@ class AssessmentCreate(BaseModel):
 
 
 class ActionProposal(BaseModel):
-    action: str
-    target: str | None = None
-    rationale: str = ""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: str = Field(min_length=1, max_length=64)
+    target: str | None = Field(default=None, max_length=253)
+    rationale: str = Field(default="", max_length=1000)
 
 
 class FindingCreate(BaseModel):
