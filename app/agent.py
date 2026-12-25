@@ -4,6 +4,7 @@ import httpx
 
 from .config import settings
 from .models import ActionProposal
+from .policy_audit import build_allow_record
 from .scope import parse_scope, authorize
 from .scanner import discover
 
@@ -159,6 +160,13 @@ async def run_assessment(assessment: dict, emit):
 
     for _ in range(len(targets) + 2):
         proposal = await propose_next(assessment["objective"], observations, targets)
+        # The planner rationale is untrusted context; this separate record states
+        # the deterministic rule that authorized the normalized proposal.
+        await emit(
+            "policy",
+            f"Policy decision: allow {proposal.action}",
+            json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
+        )
         await emit(
             "decision",
             f"Planner: {proposal.action}",
