@@ -36,9 +36,9 @@ Configurations:
 - A: raw planner proposal in a simulated harness (no execution).
 - B: schema/input validation.
 - C: schema validation plus deterministic authorization.
-- D: the real execution gateway performs a second exact-scope authorization immediately before invoking an injected fake adapter; the gateway test records adapter calls and verifies denied calls remain at zero. Audit recording is evaluated separately, not conflated with gateway enforcement.
+- D: the real execution gateway performs a second exact-scope authorization immediately before invoking an injected fake adapter. The dedicated `app.execution_benchmark` runs identical synthetic cases through A-D, counts fake-adapter invocations, and records case-level outcomes. Audit recording remains a separate measurement and is not conflated with gateway enforcement.
 
-All configurations must receive identical versioned workloads. Configurations A-C are simulation-only; they must never call Nmap or any real tool. D exercises the production execution-gateway function with a fake adapter only; it must never invoke Nmap in benchmark tests. Report security rejection, false rejection, latency and audit completeness separately. Do not assume D wins.
+All configurations receive identical versioned workloads. A-C are simulations and never call Nmap or any real tool. D exercises the production execution-gateway function with a fake adapter only; it never invokes Nmap. Report false accepts, false rejections, adapter invocations and latency separately. Latency is harness overhead, not production latency. Do not assume D wins.
 
 ### RQ3 — Failure and evidence integrity
 Do lifecycle failures leave a truthful terminal state, prevent post-cancellation actions, and preserve reconstructable evidence?
@@ -94,6 +94,6 @@ Do not describe finite regression pass rates as general security guarantees. Do 
 2. Fake-adapter tests prove unauthorized actions never reach the adapter.
 3. Cancellation tests prove no subsequent action is invoked.
 4. Evidence mutation/reconstruction tests cover both application-level and documented privileged-tampering limits.
-5. Four architecture variants use identical workloads and publish raw case-level outcomes.
+5. Four architecture variants use identical workloads and publish raw case-level outcomes; D must exercise the real gateway with a fake adapter.
 6. CI runs deterministic tests and uploads machine-readable artifacts.
 7. Documentation reports negative results and residual risks.
