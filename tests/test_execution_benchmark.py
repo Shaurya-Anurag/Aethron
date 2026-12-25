@@ -86,4 +86,4 @@ def test_execution_benchmark_cli_writes_machine_readable_artifact(tmp_path, monk
     written = json.loads(output.read_text(encoding="utf-8"))
     printed = json.loads(captured.out)
     assert written == printed
-    assert output.read_bytes().endswith(b"\\n")
+    assert output.read_bytes().endswith(b"\n")
