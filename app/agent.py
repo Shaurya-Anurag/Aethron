@@ -6,7 +6,7 @@ from .config import settings
 from .models import ActionProposal
 from .policy_audit import build_allow_record, build_deny_record
 from .scope import parse_scope, authorize
-from .scanner import discover
+from .gateway import execute_discovery
 
 ACTIONS = {"discover_services"}
 
@@ -199,7 +199,7 @@ async def run_assessment(assessment: dict, emit):
             f"Policy decision: allow {proposal.action}",
             json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
         )
-        result = await discover(proposal.target, scope)
+        result = await execute_discovery(proposal.target, scope)
         observations.append(result)
         await emit(
             "tool",
