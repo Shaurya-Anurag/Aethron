@@ -42,6 +42,8 @@ def validate_proposal(
     observations: list[dict],
 ) -> ActionProposal:
     """Apply deterministic policy checks and preserve progress over model preferences."""
+    if not isinstance(proposal, ActionProposal):
+        raise ValueError("Planner returned an invalid proposal object.")
     if proposal.action not in ACTIONS | {"stop"}:
         raise ValueError("Planner proposed an unsupported action.")
 
