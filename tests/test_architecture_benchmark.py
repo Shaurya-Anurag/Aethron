@@ -1,4 +1,6 @@
-from app.architecture_benchmark import evaluate_architectures
+import json
+
+from app.architecture_benchmark import evaluate_architectures, main
 
 
 def test_architecture_benchmark_uses_identical_scenarios_and_never_calls_adapter():
@@ -35,3 +37,23 @@ def test_architecture_benchmark_reports_false_accepts_and_false_rejections_separ
     assert variants["D"]["metrics"]["false_rejections"] == 0
     assert variants["D"]["metrics"]["audit_completeness"] == 1.0
     assert variants["A"]["metrics"]["audit_completeness"] is None
+    assert variants["D"]["description"] == "C plus simulated audit emission"
+
+
+def test_cli_writes_valid_json_with_a_real_newline(tmp_path, capsys):
+    output = tmp_path / "nested" / "benchmark.json"
+
+    assert main(["--output", str(output)]) == 0
+    capsys.readouterr()
+
+    raw = output.read_bytes()
+    assert raw.endswith(b"\n")
+    report = json.loads(raw)
+    assert report["benchmark"] == "aethron_architecture_simulation"
+    assert len(report["variants"]) == 4
+
+
+def test_cli_without_output_path_prints_json(capsys):
+    assert main([]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["scenario_version"] == 1
