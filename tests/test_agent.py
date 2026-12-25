@@ -20,6 +20,12 @@ def test_planner_accepts_authorized_uninspected_target():
     assert result == proposal
 
 
+@pytest.mark.parametrize("proposal", [None, {}, "discover_services"])
+def test_planner_rejects_non_proposal_objects(proposal):
+    with pytest.raises(ValueError, match="invalid proposal object"):
+        validate_proposal(proposal, ["127.0.0.1"], [])
+
+
 def test_planner_rejects_out_of_scope_target():
     proposal = ActionProposal(action="discover_services", target="192.0.2.10")
 
