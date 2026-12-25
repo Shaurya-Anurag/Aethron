@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from app.config import settings
 from app.database import connect, init_db, rows
 from app.execution import _run_worker
@@ -491,3 +493,121 @@ def test_transition_rejects_unknown_assessment_without_creating_event(tmp_path, 
             "Assessment completed", "Should not be persisted.",
         )
     assert rows("SELECT * FROM events") == []
+
+
+
+def test_worker_rejects_unknown_mode_without_invoking_live_scanner(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "unknown-mode.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "unknown-mode-1",
+        "name": "Unknown mode",
+        "objective": "Fail closed on unsupported execution modes",
+        "scope_text": "127.0.0.1",
+        "mode": "unexpected",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (
+                assessment["id"], assessment["name"], assessment["objective"],
+                assessment["scope_text"], "running", assessment["mode"],
+                "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00",
+            ),
+        )
+
+    scanner_calls = []
+
+    async def should_not_scan(*args, **kwargs):
+        scanner_calls.append((args, kwargs))
+
+    monkeypatch.setattr("app.execution.run_assessment", should_not_scan)
+    asyncio.run(_run_worker(assessment))
+
+    assert scanner_calls == []
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?", (assessment["id"],)
+    ) == [{"status": "needs_attention"}]
+    warning = rows(
+        "SELECT detail FROM events WHERE assessment_id=? AND title='Execution halted'",
+        (assessment["id"],),
+    )
+    assert len(warning) == 1
+    assert "mode must be explicitly set" in warning[0]["detail"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_error"),
+    [
+        (
+            {
+                "address": "127.0.0.1",
+                "state": "up",
+                "ports": [],
+                "untrusted_metadata": {"large": "x" * 10000},
+            },
+            "unexpected fields",
+        ),
+        (
+            {
+                "address": "127.0.0.1",
+                "state": "up",
+                "ports": [{
+                    "port": 443,
+                    "protocol": "tcp",
+                    "state": "open",
+                    "service": "https",
+                    "untrusted_metadata": {"large": "x" * 10000},
+                }],
+            },
+            "unexpected service fields",
+        ),
+    ],
+)
+def test_persistence_boundary_rejects_unexpected_scanner_fields_atomically(
+    tmp_path, monkeypatch, payload, expected_error
+):
+    import pytest
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "unexpected-fields.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "unexpected-fields-1",
+        "name": "Unexpected scanner fields",
+        "objective": "Reject unbounded adapter metadata",
+        "scope_text": "127.0.0.1",
+        "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (
+                assessment["id"], assessment["name"], assessment["objective"],
+                assessment["scope_text"], "running", "live",
+                "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00",
+            ),
+        )
+
+    async def untrusted_result(assessment_arg, emit):
+        await assessment_arg["save_host"](payload)
+
+    monkeypatch.setattr("app.execution.run_assessment", untrusted_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows(
+        "SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)
+    ) == []
+    assert rows(
+        "SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)
+    ) == []
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?", (assessment["id"],)
+    ) == [{"status": "needs_attention"}]
+    warning = rows(
+        "SELECT detail FROM events WHERE assessment_id=? AND title='Execution halted'",
+        (assessment["id"],),
+    )
+    assert len(warning) == 1
+    assert expected_error in warning[0]["detail"]
