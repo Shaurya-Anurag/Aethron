@@ -95,7 +95,8 @@ def test_scanner_fails_when_nmap_is_missing(monkeypatch):
         (OSError("DNS unavailable"), "Could not resolve explicitly scoped hostname"),
         ([_dns_answer("192.168.1.10"), _dns_answer("192.168.1.11")],
          "exactly one address"),
-        ([_dns_answer("8.8.8.8")], "non-private address"),
+        ([_dns_answer("8.8.8.8")], "outside RFC 1918"),
+        ([_dns_answer("0.0.0.0")], "outside RFC 1918"),
     ],
 )
 def test_scanner_rejects_unsafe_or_ambiguous_dns(monkeypatch, answers, message):
@@ -387,3 +388,52 @@ def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
         assert process.wait_called
 
     asyncio.run(run_cancelled_scan())
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "0.0.0.0",
+        "0.1.2.3",
+        "255.255.255.255",
+        "100.64.0.1",
+        "192.0.0.9",
+        "224.0.0.1",
+        "8.8.8.8",
+    ],
+)
+def test_scanner_rejects_special_purpose_and_non_lab_ipv4_targets(monkeypatch, target):
+    monkeypatch.setattr(
+        "app.scanner.shutil.which",
+        lambda _: pytest.fail("Nmap must not be located for a rejected destination"),
+    )
+
+    with pytest.raises(ScannerError, match="outside RFC 1918"):
+        asyncio.run(discover(target, parse_scope(target)))
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "127.0.0.1",
+        "169.254.1.1",
+    ],
+)
+def test_scanner_accepts_only_the_configured_lab_ipv4_ranges(monkeypatch, target):
+    process = FakeProcess(stdout=b"<nmaprun/>")
+    monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(
+        "app.scanner.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+
+    result = asyncio.run(discover(target, parse_scope(target)))
+
+    assert result == {"address": target, "state": "unknown", "ports": []}
