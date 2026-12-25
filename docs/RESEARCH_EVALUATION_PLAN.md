@@ -35,8 +35,9 @@ What changes when input validation, deterministic authorization, execution isola
 Configurations:
 - A: raw planner proposal in a simulated harness (no execution).
 - B: schema/input validation.
-- C: schema validation plus deterministic authorization.
-- D: the real execution gateway performs a second exact-scope authorization immediately before invoking an injected fake adapter. The dedicated `app.execution_benchmark` runs identical synthetic cases through A-D, counts fake-adapter invocations, and records case-level outcomes. Audit recording remains a separate measurement and is not conflated with gateway enforcement.
+- C: schema validation plus deterministic inventory authorization.
+- D: schema validation followed by the real execution gateway's independent exact-scope authorization immediately before an injected fake adapter. D deliberately does not pre-apply C's inventory check: the scope-escape case must reach the gateway and be rejected there, with zero adapter invocation for that case. This isolates the gateway's contribution.
+- Audit recording remains a separate measurement and is not conflated with gateway enforcement.
 
 All configurations receive identical versioned workloads. A-C are simulations and never call Nmap or any real tool. D exercises the production execution-gateway function with a fake adapter only; it never invokes Nmap. Report false accepts, false rejections, adapter invocations and latency separately. Latency is harness overhead, not production latency. Do not assume D wins.
 
