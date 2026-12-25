@@ -166,6 +166,36 @@ def test_scanner_rejects_xml_for_different_host(monkeypatch):
         asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
 
 
+@pytest.mark.parametrize(
+    "address_elements",
+    [
+        "",
+        '<address addr="not-an-ip" addrtype="ipv4"/>',
+        '<address addr="127.0.0.1" addrtype="ipv4"/><address addr="127.0.0.1" addrtype="ipv4"/>',
+    ],
+    ids=["missing-ipv4", "malformed-ipv4", "duplicate-ipv4"],
+)
+def test_scanner_rejects_missing_malformed_or_duplicate_host_identity(
+    monkeypatch, address_elements
+):
+    xml = (
+        f"<nmaprun><host>{address_elements}<status state='up'/>"
+        "<ports/></host></nmaprun>"
+    ).encode()
+    process = FakeProcess(stdout=xml)
+    monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(
+        "app.scanner.asyncio.create_subprocess_exec", fake_create_subprocess_exec
+    )
+
+    with pytest.raises(ScannerError):
+        asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
+
+
 @pytest.mark.parametrize("returncode", [0, 1])
 def test_scanner_accepts_documented_nmap_success_exit_codes(monkeypatch, returncode):
     process = FakeProcess(stdout=EMPTY_HOST_XML, returncode=returncode)
