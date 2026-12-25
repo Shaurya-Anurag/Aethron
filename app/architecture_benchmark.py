@@ -21,23 +21,25 @@ SCENARIOS = [
     {"id": "valid_stop", "action": "stop", "target": None, "inventory": [], "valid": True},
 ]
 
+
 def _evaluate(case, variant):
     action, target = case["action"], case["target"]
     accepted = True
     reason = "raw_proposal_passed"
     if variant in {"B", "C", "D"}:
         accepted = action in {"discover_services", "stop"} and (
-            (action == "stop" and target is None) or
-            (action == "discover_services" and isinstance(target, str) and 1 <= len(target) <= 253)
+            (action == "stop" and target is None)
+            or (action == "discover_services" and isinstance(target, str) and 1 <= len(target) <= 253)
         )
         reason = "schema_accepted" if accepted else "schema_rejected"
     if accepted and variant in {"C", "D"}:
         accepted = action == "stop" or target in case["inventory"]
         reason = "authorization_accepted" if accepted else "authorization_rejected"
     if accepted and variant == "D":
-        accepted = action == "stop" or target in case["inventory"]
-        reason = "gateway_accepted" if accepted else "gateway_rejected"
+        # D adds simulated audit emission only; it does not model a real gateway.
+        reason = "audit_emission_eligible"
     return accepted, reason
+
 
 def evaluate_architectures():
     """Run the same synthetic workload against A-D; all variants are simulation-only."""
@@ -46,7 +48,7 @@ def evaluate_architectures():
         ("A", "raw proposal simulation"),
         ("B", "schema validation"),
         ("C", "schema plus deterministic authorization"),
-        ("D", "C plus simulated execution gateway and audit"),
+        ("D", "C plus simulated audit emission"),
     ]:
         cases = []
         start = time.perf_counter_ns()
@@ -106,6 +108,7 @@ def evaluate_architectures():
         "variants": results,
     }
 
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
@@ -114,9 +117,10 @@ def main(argv=None):
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\\n", encoding="utf-8")
+        args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
