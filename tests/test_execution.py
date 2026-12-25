@@ -245,3 +245,70 @@ def test_worker_persists_research_provenance_in_assessment_event(tmp_path, monke
         assert reference["source_category"] == "known_security_database_location"
         assert reference["exact_version_in_returned_excerpt"] is False
         assert reference["verification_status"] == "unverified_reference"
+
+
+def test_persistence_boundary_rejects_out_of_scope_scanner_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "out-of-scope-result.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "out-of-scope-result-1", "name": "Result boundary",
+        "objective": "Reject a forged scanner address",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "live",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def forged_result(assessment_arg, emit):
+        await assessment_arg["save_host"]({
+            "address": "192.0.2.55", "state": "up", "ports": [
+                {"port": 443, "protocol": "tcp", "state": "open", "service": "https"}
+            ],
+        })
+
+    monkeypatch.setattr("app.execution.run_assessment", forged_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"] == "needs_attention"
+    warning = rows("SELECT detail FROM events WHERE assessment_id=? AND kind='warning'", (assessment["id"],))
+    assert len(warning) == 1
+    assert "outside the authorized scope" in warning[0]["detail"]
+
+
+def test_persistence_boundary_rejects_malformed_service_records_atomically(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "malformed-result.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "malformed-result-1", "name": "Malformed result",
+        "objective": "Reject malformed service data",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "live",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def malformed_result(assessment_arg, emit):
+        await assessment_arg["save_host"]({
+            "address": "127.0.0.1", "state": "up", "ports": [
+                {"port": True, "protocol": "tcp", "state": "open", "service": "https"}
+            ],
+        })
+
+    monkeypatch.setattr("app.execution.run_assessment", malformed_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"] == "needs_attention"
