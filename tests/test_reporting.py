@@ -102,3 +102,43 @@ def test_report_escapes_untrusted_reference_markdown_and_rejects_unsafe_links():
     assert "https://good.test/path_%28x%29" in report
     assert "[Unsafe scheme](javascript:" not in report
     assert "[Credential URL](https://user:pass@" not in report
+
+
+def test_report_flags_missing_terminal_event_without_inventing_outcome():
+    assessment = {"name": "Missing event", "status": "complete", "id": "missing-event",
+                  "objective": "Check lifecycle integrity", "scope_text": "127.0.0.1"}
+    report = build_report(assessment, [], [], [])
+    assert "## Lifecycle consistency" in report
+    assert "**WARNING:** Stored assessment status does not match the latest terminal lifecycle event." in report
+    assert "does not repair or infer a different outcome" in report
+
+
+def test_report_flags_terminal_event_that_disagrees_with_status():
+    assessment = {"name": "Mismatched event", "status": "cancelled", "id": "mismatch",
+                  "objective": "Check lifecycle integrity", "scope_text": "127.0.0.1"}
+    events = [
+        {"id": 1, "at": "2026-01-01T00:00:00+00:00", "kind": "warning",
+         "title": "Execution halted", "detail": "Worker failed."},
+    ]
+    report = build_report(assessment, [], [], events)
+    assert "Lifecycle consistency" in report
+    assert "Activity record" in report
+    assert "Execution halted" in report
+
+
+def test_report_accepts_latest_matching_terminal_event_and_preserves_event_order():
+    assessment = {"name": "Ordered history", "status": "complete", "id": "ordered",
+                  "objective": "Check event ordering", "scope_text": "127.0.0.1"}
+    events = [
+        {"id": 1, "at": "2026-01-01T00:00:00+00:00", "kind": "system",
+         "title": "Execution queued", "detail": "Accepted."},
+        {"id": 2, "at": "2026-01-01T00:00:01+00:00", "kind": "tool",
+         "title": "Discovery complete", "detail": "One host."},
+        {"id": 3, "at": "2026-01-01T00:00:02+00:00", "kind": "system",
+         "title": "Assessment completed", "detail": "Finished."},
+    ]
+    report = build_report(assessment, [], [], events)
+    assert "Lifecycle consistency" not in report
+    activity = report.split("## Activity record", 1)[1]
+    assert activity.index("Execution queued") < activity.index("Discovery complete")
+    assert activity.index("Discovery complete") < activity.index("Assessment completed")
