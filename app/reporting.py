@@ -3,6 +3,34 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 
+_TERMINAL_EVENTS = {
+    "complete": {("system", "Assessment completed")},
+    "cancelled": {("warning", "Assessment cancelled")},
+    "needs_attention": {
+        ("warning", "Execution halted"),
+        ("warning", "Assessment interrupted"),
+        ("warning", "Execution queue rejected"),
+    },
+}
+_TERMINAL_EVENT_TITLES = {
+    title for pairs in _TERMINAL_EVENTS.values() for _, title in pairs
+}
+
+
+def _lifecycle_consistency(status, events):
+    """Compare terminal assessment state with the latest persisted lifecycle event."""
+    if status not in _TERMINAL_EVENTS:
+        return None
+    lifecycle_events = [
+        (event.get("kind"), event.get("title"))
+        for event in events
+        if event.get("title") in _TERMINAL_EVENT_TITLES
+    ]
+    if not lifecycle_events or lifecycle_events[-1] not in _TERMINAL_EVENTS[status]:
+        return "Stored assessment status does not match the latest terminal lifecycle event."
+    return None
+
+
 def _reference_link(title, url):
     """Render untrusted reference metadata without allowing Markdown link injection."""
     label = str(title or "Untitled reference")
@@ -27,6 +55,7 @@ def _reference_link(title, url):
 
 def build_report(assessment, hosts, findings, events, observations=()):
     research_events = [event for event in events if event["kind"] == "research"]
+    lifecycle_issue = _lifecycle_consistency(assessment["status"], events)
     lines = [
         f"# AETHRON Security Assessment — {assessment['name']}",
         "",
@@ -34,6 +63,15 @@ def build_report(assessment, hosts, findings, events, observations=()):
         f"**Generated:** {datetime.now(timezone.utc).isoformat()}  ",
         f"**Assessment ID:** `{assessment['id']}`",
         "",
+    ]
+    if lifecycle_issue:
+        lines.extend([
+            "## Lifecycle consistency",
+            "**WARNING:** " + lifecycle_issue,
+            "The report reflects the stored records and does not repair or infer a different outcome.",
+            "",
+        ])
+    lines.extend([
         "## Objective",
         assessment["objective"],
         "",
@@ -48,7 +86,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
         "Validate each item independently before treating it as a security finding.",
         "",
         "## Environment observations",
-    ]
+    ])
     if not hosts:
         lines.append("No host observations recorded.")
     for host in hosts:
