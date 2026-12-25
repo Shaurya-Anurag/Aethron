@@ -162,6 +162,9 @@ async def run_assessment(assessment: dict, emit):
     for _ in range(len(targets) + 2):
         try:
             proposal = await propose_next(assessment["objective"], observations, targets)
+            # Re-apply policy at the orchestration boundary. The planner is untrusted,
+            # even if its current implementation also validates its own response.
+            proposal = validate_proposal(proposal, targets, observations)
         except (ValueError, PermissionError) as exc:
             record = build_deny_record(
                 targets,
