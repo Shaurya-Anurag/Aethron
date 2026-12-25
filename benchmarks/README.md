@@ -20,4 +20,4 @@ Record the commit, Python version, platform, scenario-set version and raw JSON o
 
 ## Current status
 
-This is the benchmark protocol scaffold. It must not be represented as a completed adversarial evaluation until the scenario runner, boundary-specific tests and raw artifacts have been executed in CI.
+The architecture comparison harness is now implemented as a pure simulation in `app.architecture_benchmark`. Run it with `python -m app.architecture_benchmark --output artifacts/architecture-benchmark.json`. It compares A-D on identical synthetic cases and explicitly records zero adapter invocations. This is an initial harness validation, not a completed adversarial evaluation or a production performance benchmark. Expand the workload and add independent, boundary-specific cases before drawing research conclusions.
