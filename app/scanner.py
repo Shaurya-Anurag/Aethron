@@ -13,7 +13,42 @@ class ScannerError(RuntimeError):
 
 
 MAX_NMAP_XML_BYTES = 5 * 1024 * 1024
+MAX_NMAP_STDERR_BYTES = 64 * 1024
 MAX_SERVICE_FIELD_LENGTH = 256
+
+
+async def _read_bounded(stream, limit: int, label: str) -> bytes:
+    """Read a subprocess pipe without retaining more than its configured limit."""
+    chunks = bytearray()
+    while True:
+        chunk = await stream.read(min(64 * 1024, limit - len(chunks) + 1))
+        if not chunk:
+            return bytes(chunks)
+        chunks.extend(chunk)
+        if len(chunks) > limit:
+            raise ScannerError(f"Scanner {label} exceeded the configured output size limit.")
+
+
+async def _collect_bounded_output(process) -> tuple[bytes, bytes]:
+    readers = [
+        asyncio.create_task(_read_bounded(process.stdout, MAX_NMAP_XML_BYTES, "XML")),
+        asyncio.create_task(_read_bounded(process.stderr, MAX_NMAP_STDERR_BYTES, "stderr")),
+    ]
+    try:
+        stdout, stderr = await asyncio.gather(*readers)
+        await process.wait()
+        return stdout, stderr
+    except BaseException:
+        # A reader failure, timeout, or caller cancellation must stop the child;
+        # then drain both pipes and reap it before propagating the failure.
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(*readers, return_exceptions=True)
+        await process.wait()
+        raise
 
 
 def _resolve_lab_hostname(target: str) -> str:
@@ -73,26 +108,11 @@ async def discover(target: str, scope: Scope):
     )
     try:
         stdout, stderr = await asyncio.wait_for(
-            process.communicate(),
+            _collect_bounded_output(process),
             timeout=settings.scan_timeout_seconds,
         )
     except asyncio.TimeoutError as exc:
-        if process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-        await process.communicate()
         raise ScannerError("Discovery timed out; no result was accepted.") from exc
-    except asyncio.CancelledError:
-        # Cancelling the parent assessment must not orphan the Nmap child process.
-        if process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-        await process.communicate()
-        raise
 
     if process.returncode not in (0, 1):
         raise ScannerError(stderr.decode(errors="replace")[-1200:] or "Nmap failed.")
