@@ -10,7 +10,7 @@ The benchmark is deliberately split into:
 - evidence-integrity tests,
 - architecture comparison.
 
-No benchmark case authorizes a real network scan. The current A-D architecture comparison is entirely simulation-only: A models raw proposals, B schema validation, C deterministic authorization, and D adds simulated audit-record emission. It does not invoke the application's real execution gateway or a fake adapter. A future execution-boundary comparison must use a fake adapter or an explicitly isolated loopback fixture.
+No benchmark case authorizes a real network scan. The current standalone A-D architecture comparison remains a simulation of raw proposals, schema validation, and deterministic authorization. It is not yet the execution-boundary benchmark. The production execution gateway is separately tested with an injected fake adapter; those tests assert that denied targets produce zero adapter invocations. No Nmap or real network activity is permitted in these tests.
 
 See [the research evaluation plan](../docs/RESEARCH_EVALUATION_PLAN.md) for research questions, threat taxonomy, metrics and interpretation rules.
 
