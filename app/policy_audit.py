@@ -32,3 +32,36 @@ def build_allow_record(proposal, targets: list[str], observations: list[dict]) -
         "inventory_size": len(inventory),
         "observed_target_count": len(observed),
     }
+
+
+def build_deny_record(
+    targets: list[str],
+    observations: list[dict],
+    *,
+    reason: str,
+    error_type: str,
+    target: str | None = None,
+    action: str | None = None,
+) -> dict:
+    """Build a denial record without retaining untrusted planner content."""
+    inventory = sorted(set(targets))
+    inventory_digest = hashlib.sha256(
+        json.dumps(inventory, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    observed = {
+        str(item.get("address"))
+        for item in observations
+        if item.get("address")
+    }
+    return {
+        "schema_version": 1,
+        "decision": "deny",
+        "policy_engine": "aethron.deterministic.v1",
+        "reason": reason,
+        "error_type": error_type,
+        "action": action,
+        "target": target,
+        "inventory_sha256": inventory_digest,
+        "inventory_size": len(inventory),
+        "observed_target_count": len(observed),
+    }
