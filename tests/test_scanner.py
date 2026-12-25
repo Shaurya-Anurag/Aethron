@@ -103,3 +103,37 @@ def test_hostname_resolution_rejects_public_or_ambiguous_results(monkeypatch, an
 
     with pytest.raises(ScannerError):
         asyncio.run(discover("lab.internal", parse_scope("lab.internal")))
+
+
+@pytest.mark.parametrize("xml, message", [
+    (b"<not-nmap><host/></not-nmap>", "root element"),
+    (b"<nmaprun><host><ports><port protocol='sctp' portid='80'><state state='open'/></port></ports></host></nmaprun>", "unsupported transport"),
+    (b"<nmaprun><host><ports><port protocol='tcp' portid='65536'><state state='open'/></port></ports></host></nmaprun>", "valid range"),
+    (b"<nmaprun><host><ports><port protocol='tcp' portid='80'><state state='open'/></port><port protocol='tcp' portid='80'><state state='open'/></port></ports></host></nmaprun>", "duplicate"),
+])
+def test_scanner_rejects_malformed_or_ambiguous_service_records(xml, message):
+    from app.scanner import parse_nmap_xml
+
+    with pytest.raises(ScannerError, match=message):
+        parse_nmap_xml(xml, "127.0.0.1")
+
+
+def test_scanner_accepts_valid_single_host_xml():
+    from app.scanner import parse_nmap_xml
+
+    result = parse_nmap_xml(
+        b"<nmaprun><host><status state='up'/><ports>"
+        b"<port protocol='tcp' portid='443'><state state='open'/>"
+        b"<service name='https' product='Example' version='1.0'/></port>"
+        b"</ports></host></nmaprun>",
+        "127.0.0.1",
+    )
+
+    assert result == {
+        "address": "127.0.0.1",
+        "state": "up",
+        "ports": [{
+            "port": 443, "protocol": "tcp", "state": "open",
+            "service": "https", "product": "Example", "version": "1.0", "extra": "",
+        }],
+    }
