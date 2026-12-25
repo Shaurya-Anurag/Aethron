@@ -312,3 +312,62 @@ def test_persistence_boundary_rejects_malformed_service_records_atomically(tmp_p
     assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
     assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
     assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"] == "needs_attention"
+
+
+
+def test_terminal_state_and_event_are_committed_atomically(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-transition.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "atomic-transition-1", "name": "Atomic transition",
+        "objective": "Keep terminal state and event consistent",
+        "scope_text": "192.168.56.10", "mode": "demo",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "demo",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+        db.execute(
+            """CREATE TRIGGER reject_completion_event BEFORE INSERT ON events
+               WHEN NEW.title='Assessment completed'
+               BEGIN SELECT RAISE(ABORT, 'injected audit write failure'); END"""
+        )
+
+    asyncio.run(_run_worker(assessment))
+
+    status = rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"]
+    assert status == "needs_attention"
+    events = rows("SELECT title,kind FROM events WHERE assessment_id=?", (assessment["id"],))
+    assert events == [{"title": "Execution halted", "kind": "warning"}]
+
+
+def test_recovery_records_one_interruption_event_per_assessment(tmp_path, monkeypatch):
+    from app.execution import recover_interrupted_assessments
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "recovery-events.db"))
+    init_db()
+    with connect() as db:
+        for aid in ("interrupted-a", "interrupted-b"):
+            db.execute(
+                "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+                (aid, "Interrupted", "Recovery event", "127.0.0.1", "running", "live",
+                 "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+            )
+
+    assert recover_interrupted_assessments() == 2
+    assert recover_interrupted_assessments() == 0
+    statuses = rows("SELECT status FROM assessments ORDER BY id")
+    events = rows(
+        "SELECT assessment_id,title,kind FROM events ORDER BY assessment_id"
+    )
+    assert statuses == [{"status": "needs_attention"}, {"status": "needs_attention"}]
+    assert events == [
+        {"assessment_id": "interrupted-a", "title": "Assessment interrupted", "kind": "warning"},
+        {"assessment_id": "interrupted-b", "title": "Assessment interrupted", "kind": "warning"},
+    ]
