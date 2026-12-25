@@ -32,21 +32,37 @@ PORTS_XML = b"""<?xml version="1.0"?>
 </nmaprun>"""
 
 
+class FakeStream:
+    def __init__(self, data=b"", blocked_event=None):
+        self.data = data
+        self.blocked_event = blocked_event
+
+    async def read(self, size):
+        if self.blocked_event is not None and not self.blocked_event.is_set():
+            await self.blocked_event.wait()
+        chunk, self.data = self.data[:size], self.data[size:]
+        return chunk
+
+
 class FakeProcess:
     def __init__(self, stdout=EMPTY_HOST_XML, stderr=b"", returncode=0):
-        self.stdout = stdout
-        self.stderr = stderr
         self.returncode = returncode
         self.kill_called = False
-        self.communicate_calls = 0
-
-    async def communicate(self):
-        self.communicate_calls += 1
-        return self.stdout, self.stderr
+        self.wait_called = False
+        self._exited = asyncio.Event()
+        self.stdout = FakeStream(stdout)
+        self.stderr = FakeStream(stderr)
+        if returncode is not None:
+            self._exited.set()
 
     def kill(self):
         self.kill_called = True
         self.returncode = -9
+        self._exited.set()
+
+    async def wait(self):
+        await self._exited.wait()
+        return self.returncode
 
 
 def _dns_answer(address):
@@ -198,16 +214,18 @@ def test_scanner_timeout_kills_and_reaps_subprocess(monkeypatch):
     started = asyncio.Event()
 
     class HangingProcess(FakeProcess):
-        async def communicate(self):
-            self.communicate_calls += 1
-            if self.communicate_calls == 1:
-                started.set()
-                await asyncio.Event().wait()
-            return b"", b""
+        def __init__(self):
+            super().__init__(stdout=b"", stderr=b"", returncode=None)
+            self.stdout = FakeStream(blocked_event=self._exited)
+            self.stderr = FakeStream(blocked_event=self._exited)
 
-    # A newly launched process has not exited yet; returncode=None is required
-    # for the scanner's timeout handler to exercise its kill path.
-    process = HangingProcess(returncode=None)
+        async def wait(self):
+            started.set()
+            await self._exited.wait()
+            return self.returncode
+
+    # Both pipes remain open until kill simulates child-process termination.
+    process = HangingProcess()
     monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
     monkeypatch.setattr(settings, "scan_timeout_seconds", 0.01)
 
@@ -223,4 +241,4 @@ def test_scanner_timeout_kills_and_reaps_subprocess(monkeypatch):
 
     assert started.is_set()
     assert process.kill_called
-    assert process.communicate_calls == 2
+    assert process.wait_called
