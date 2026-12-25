@@ -12,6 +12,10 @@ class ScannerError(RuntimeError):
     pass
 
 
+MAX_NMAP_XML_BYTES = 5 * 1024 * 1024
+MAX_SERVICE_FIELD_LENGTH = 256
+
+
 def _resolve_lab_hostname(target: str) -> str:
     """Resolve an explicitly scoped hostname once and pin Nmap to that validated IP."""
     try:
@@ -98,6 +102,8 @@ async def discover(target: str, scope: Scope):
 
 def parse_nmap_xml(stdout: bytes, target: str) -> dict:
     """Parse scanner output fail-closed; reject malformed or ambiguous service records."""
+    if len(stdout) > MAX_NMAP_XML_BYTES:
+        raise ScannerError("Scanner XML exceeded the configured output size limit.")
     try:
         root = ET.fromstring(stdout)
     except ET.ParseError as exc:
@@ -136,14 +142,19 @@ def parse_nmap_xml(stdout: bytes, target: str) -> dict:
         if state is None or state.get("state") != "open":
             continue
         service = port.find("service")
-        ports.append({
-            "port": port_number,
-            "protocol": protocol,
-            "state": state.get("state"),
+        fields = {
             "service": service.get("name", "unknown") if service is not None else "unknown",
             "product": service.get("product", "") if service is not None else "",
             "version": service.get("version", "") if service is not None else "",
             "extra": service.get("extrainfo", "") if service is not None else "",
+        }
+        if any(len(value) > MAX_SERVICE_FIELD_LENGTH for value in fields.values()):
+            raise ScannerError("Scanner output contained oversized service metadata.")
+        ports.append({
+            "port": port_number,
+            "protocol": protocol,
+            "state": state.get("state"),
+            **fields,
         })
 
     return {
