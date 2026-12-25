@@ -58,11 +58,13 @@ async def _run_worker(assessment: dict):
         scope = parse_scope(assessment["scope_text"])
         if not isinstance(result, dict):
             raise ValueError("Scanner result must be an object.")
+        unexpected_result_fields = set(result) - {"address", "state", "ports"}
+        if unexpected_result_fields:
+            raise ValueError("Scanner result contains unexpected fields.")
         address = result.get("address")
         if not isinstance(address, str) or not address.strip() or not scope.allows(address):
             raise ValueError("Scanner result address is missing or outside the authorized scope.")
         address = address.strip()
-        result["address"] = address
         if result.get("state") not in {"up", "down", "unknown"}:
             raise ValueError("Scanner result contains an unsupported host state.")
         ports = result.get("ports")
@@ -72,6 +74,11 @@ async def _run_worker(assessment: dict):
         for service in ports:
             if not isinstance(service, dict):
                 raise ValueError("Scanner result contains a malformed service record.")
+            unexpected_service_fields = set(service) - {
+                "port", "protocol", "state", "service", "product", "version", "extra",
+            }
+            if unexpected_service_fields:
+                raise ValueError("Scanner result contains unexpected service fields.")
             port = service.get("port")
             protocol = service.get("protocol", "tcp")
             if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
@@ -96,7 +103,7 @@ async def _run_worker(assessment: dict):
                    VALUES(?,?,?,?)
                    ON CONFLICT(assessment_id,address) DO UPDATE SET
                      state=excluded.state, ports_json=excluded.ports_json""",
-                (aid, result["address"], result["state"], json.dumps(result["ports"])),
+                (aid, address, result["state"], json.dumps(result["ports"])),
             )
             observed_at = _now()
             for service in result["ports"]:
@@ -105,7 +112,7 @@ async def _run_worker(assessment: dict):
                        (id,assessment_id,host,port,protocol,state,service,product,version,extra,observed_at)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                     (
-                        uuid.uuid4().hex, aid, result["address"],
+                        uuid.uuid4().hex, aid, address,
                         int(service["port"]), service.get("protocol", "tcp"),
                         service.get("state", "open"), service.get("service", "unknown"),
                         service.get("product", ""), service.get("version", ""),
@@ -114,7 +121,11 @@ async def _run_worker(assessment: dict):
                 )
 
     try:
-        if assessment["mode"] == "demo":
+        mode = assessment.get("mode")
+        if mode not in {"demo", "live"}:
+            raise ValueError("Assessment mode must be explicitly set to 'demo' or 'live'.")
+
+        if mode == "demo":
             # Synthetic fixture is explicitly labelled and never opens a socket.
             demo_hosts = [
                 {
