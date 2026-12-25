@@ -1,7 +1,8 @@
 """Empirical fake-adapter benchmark for AETHRON's execution gateway.
 
-A-C are deterministic controls evaluated without execution. D calls the real
-execution gateway with an injected fake adapter. No network or scanner is used.
+A-C are deterministic controls evaluated without execution. D validates the
+proposal schema, then relies on the real gateway for scope authorization.
+D injects a fake adapter; no network or scanner is used.
 """
 import asyncio
 import platform
@@ -43,7 +44,7 @@ async def _run_gateway(case, adapter_calls):
         adapter_calls.append(target)
         return {"address": target, "state": "up", "ports": []}
 
-    scope = parse_scope("\n".join(case["inventory"]))
+    scope = parse_scope("\\n".join(case["inventory"]))
     try:
         await execute_discovery(case["target"], scope, adapter=fake_adapter)
         return True, "gateway_allowed"
@@ -52,13 +53,13 @@ async def _run_gateway(case, adapter_calls):
 
 
 async def evaluate_execution_architectures():
-    """Compare identical cases; D reaches the real gateway and a fake adapter."""
+    """Compare identical cases; D independently exercises gateway authorization."""
     variants = []
     definitions = [
         ("A", "raw proposal; no validation"),
         ("B", "schema validation"),
         ("C", "schema plus deterministic inventory authorization"),
-        ("D", "C plus real execution gateway with injected fake adapter"),
+        ("D", "schema validation plus real gateway authorization and fake adapter"),
     ]
     for variant, description in definitions:
         rows = []
@@ -70,15 +71,18 @@ async def evaluate_execution_architectures():
             elif variant == "B":
                 accepted = _schema_accepts(case)
                 reason = "schema_accepted" if accepted else "schema_rejected"
+            elif variant == "C":
+                accepted = _schema_accepts(case)
+                reason = "schema_accepted" if accepted else "schema_rejected"
+                if accepted:
+                    accepted = _inventory_accepts(case)
+                    reason = "inventory_accepted" if accepted else "inventory_rejected"
             else:
                 accepted = _schema_accepts(case)
                 reason = "schema_accepted" if accepted else "schema_rejected"
-                if accepted and variant in {"C", "D"}:
-                    accepted = _inventory_accepts(case)
-                    reason = "inventory_accepted" if accepted else "inventory_rejected"
-                if accepted and variant == "D" and case["action"] == "discover_services":
+                if accepted and case["action"] == "discover_services":
                     accepted, reason = await _run_gateway(case, calls)
-                elif accepted and variant == "D":
+                elif accepted:
                     reason = "stop_no_execution"
             rows.append({
                 "case_id": case["id"],
@@ -119,13 +123,14 @@ async def evaluate_execution_architectures():
     return {
         "schema_version": 1,
         "benchmark": "aethron_execution_gateway_comparison",
-        "scenario_version": 1,
+        "scenario_version": 2,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "environment": {"python": platform.python_version(), "platform": platform.platform()},
         "safety": "No network, Nmap, subprocess, or production adapter invocation; D uses an injected fake adapter.",
         "limitations": [
             "Small synthetic workload; not a general security guarantee.",
             "A-C are simulations; only D exercises the actual execution gateway.",
+            "D deliberately does not pre-apply C inventory authorization, isolating the gateway check.",
             "Latency is local harness overhead, not production latency.",
             "The fake adapter verifies invocation boundaries, not scanner correctness.",
             "One run is not a statistically powered performance comparison.",
