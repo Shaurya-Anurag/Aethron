@@ -137,3 +137,25 @@ def test_scanner_accepts_valid_single_host_xml():
             "service": "https", "product": "Example", "version": "1.0", "extra": "",
         }],
     }
+
+
+def test_scanner_rejects_oversized_xml_output():
+    from app.scanner import MAX_NMAP_XML_BYTES, parse_nmap_xml
+
+    with pytest.raises(ScannerError, match="size limit"):
+        parse_nmap_xml(b" " * (MAX_NMAP_XML_BYTES + 1), "127.0.0.1")
+
+
+def test_scanner_rejects_oversized_service_metadata():
+    from app.scanner import parse_nmap_xml
+
+    product = "X" * 257
+    xml = (
+        "<nmaprun><host><status state='up'/><ports>"
+        "<port protocol='tcp' portid='443'><state state='open'/>"
+        f"<service name='https' product='{product}'/>"
+        "</port></ports></host></nmaprun>"
+    ).encode()
+
+    with pytest.raises(ScannerError, match="oversized service metadata"):
+        parse_nmap_xml(xml, "127.0.0.1")
