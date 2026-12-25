@@ -5,6 +5,9 @@ proposal schema, then relies on the real gateway for scope authorization.
 D injects a fake adapter; no network or scanner is used.
 """
 import asyncio
+import hashlib
+import json
+import os
 import platform
 import time
 from datetime import datetime, timezone
@@ -106,7 +109,9 @@ async def evaluate_execution_architectures():
                 "case_count": len(rows),
                 "correct": sum(row["correct"] for row in rows),
                 "false_accepts": false_accepts,
+                "false_accept_denominator": len(invalid),
                 "false_rejections": false_rejections,
+                "false_rejection_denominator": len(valid),
                 "valid_cases": len(valid),
                 "invalid_cases": len(invalid),
                 "false_accept_rate": false_accepts / len(invalid),
@@ -124,6 +129,10 @@ async def evaluate_execution_architectures():
         "schema_version": 1,
         "benchmark": "aethron_execution_gateway_comparison",
         "scenario_version": 2,
+        "scenario_sha256": hashlib.sha256(
+            json.dumps(CASES, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "commit_sha": os.environ.get("GITHUB_SHA", "not_supplied"),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "environment": {"python": platform.python_version(), "platform": platform.platform()},
         "safety": "No network, Nmap, subprocess, or production adapter invocation; D uses an injected fake adapter.",
