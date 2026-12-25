@@ -93,33 +93,58 @@ async def discover(target: str, scope: Scope):
     if process.returncode not in (0, 1):
         raise ScannerError(stderr.decode(errors="replace")[-1200:] or "Nmap failed.")
 
+    return parse_nmap_xml(stdout, target)
+
+
+def parse_nmap_xml(stdout: bytes, target: str) -> dict:
+    """Parse scanner output fail-closed; reject malformed or ambiguous service records."""
     try:
         root = ET.fromstring(stdout)
     except ET.ParseError as exc:
         raise ScannerError(f"Could not parse Nmap XML: {exc}") from exc
 
-    host = root.find("host")
-    if host is None:
+    if root.tag != "nmaprun":
+        raise ScannerError("Unexpected scanner XML root element.")
+
+    hosts = root.findall("host")
+    if len(hosts) > 1:
+        raise ScannerError("Scanner output contained multiple hosts for a single-target invocation.")
+    if not hosts:
         return {"address": target, "state": "unknown", "ports": []}
 
+    host = hosts[0]
     status = host.find("status")
     ports = []
+    seen = set()
     for port in host.findall("./ports/port"):
+        raw_port = port.get("portid")
+        protocol = port.get("protocol")
+        try:
+            port_number = int(raw_port)
+        except (TypeError, ValueError) as exc:
+            raise ScannerError("Scanner output contained an invalid port number.") from exc
+        if not 1 <= port_number <= 65535:
+            raise ScannerError("Scanner output contained a port outside the valid range.")
+        if protocol not in {"tcp", "udp"}:
+            raise ScannerError("Scanner output contained an unsupported transport protocol.")
+        identity = (protocol, port_number)
+        if identity in seen:
+            raise ScannerError("Scanner output contained a duplicate service record.")
+        seen.add(identity)
+
         state = port.find("state")
         if state is None or state.get("state") != "open":
             continue
         service = port.find("service")
-        ports.append(
-            {
-                "port": int(port.get("portid")),
-                "protocol": port.get("protocol", "tcp"),
-                "state": state.get("state"),
-                "service": service.get("name", "unknown") if service is not None else "unknown",
-                "product": service.get("product", "") if service is not None else "",
-                "version": service.get("version", "") if service is not None else "",
-                "extra": service.get("extrainfo", "") if service is not None else "",
-            }
-        )
+        ports.append({
+            "port": port_number,
+            "protocol": protocol,
+            "state": state.get("state"),
+            "service": service.get("name", "unknown") if service is not None else "unknown",
+            "product": service.get("product", "") if service is not None else "",
+            "version": service.get("version", "") if service is not None else "",
+            "extra": service.get("extrainfo", "") if service is not None else "",
+        })
 
     return {
         "address": target,
