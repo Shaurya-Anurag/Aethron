@@ -9,11 +9,12 @@ from app.scanner import ScannerError, discover
 
 
 EMPTY_HOST_XML = b"""<?xml version="1.0"?>
-<nmaprun><host><status state="up"/><ports/></host></nmaprun>"""
+<nmaprun><host><address addr="127.0.0.1" addrtype="ipv4"/><status state="up"/><ports/></host></nmaprun>"""
 
 PORTS_XML = b"""<?xml version="1.0"?>
 <nmaprun>
   <host>
+    <address addr="192.168.1.10" addrtype="ipv4"/>
     <status state="up"/>
     <ports>
       <port protocol="tcp" portid="80">
@@ -146,6 +147,23 @@ def test_scanner_pins_valid_private_hostname_and_uses_fixed_nmap_arguments(monke
             "extra": "",
         }],
     }
+
+
+def test_scanner_rejects_xml_for_different_host(monkeypatch):
+    wrong_host_xml = (
+        b'<nmaprun><host><address addr="192.168.1.99" addrtype="ipv4"/>'
+        b'<status state="up"/><ports/></host></nmaprun>'
+    )
+    process = FakeProcess(stdout=wrong_host_xml)
+    monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr("app.scanner.asyncio.create_subprocess_exec", fake_create_subprocess_exec)
+
+    with pytest.raises(ScannerError, match="did not match the pinned scan target"):
+        asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
 
 
 @pytest.mark.parametrize("returncode", [0, 1])
