@@ -61,6 +61,7 @@ class FakeProcess:
         self._exited.set()
 
     async def wait(self):
+        self.wait_called = True
         await self._exited.wait()
         return self.returncode
 
