@@ -43,7 +43,7 @@ async def _run_gateway(case, adapter_calls):
         adapter_calls.append(target)
         return {"address": target, "state": "up", "ports": []}
 
-    scope = parse_scope(",".join(case["inventory"]))
+    scope = parse_scope("\\n".join(case["inventory"]))
     try:
         await execute_discovery(case["target"], scope, adapter=fake_adapter)
         return True, "gateway_allowed"
