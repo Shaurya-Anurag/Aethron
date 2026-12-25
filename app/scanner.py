@@ -15,6 +15,23 @@ class ScannerError(RuntimeError):
 MAX_NMAP_XML_BYTES = 5 * 1024 * 1024
 MAX_NMAP_STDERR_BYTES = 64 * 1024
 MAX_SERVICE_FIELD_LENGTH = 256
+_ALLOWED_SCAN_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+    )
+)
+
+
+def _is_allowed_scan_address(address: ipaddress.IPv4Address) -> bool:
+    """Allow only RFC 1918, loopback, and link-local IPv4 destinations."""
+    return address.version == 4 and any(
+        address in network for network in _ALLOWED_SCAN_NETWORKS
+    )
 
 
 async def _read_bounded(stream, limit: int, label: str) -> bytes:
@@ -67,8 +84,10 @@ def _resolve_lab_hostname(target: str) -> str:
     address = next(iter(answers))
     if address.version != 4:
         raise ScannerError("Hostname must resolve to an IPv4 address; IPv6 results are denied.")
-    if not (address.is_private or address.is_loopback or address.is_link_local):
-        raise ScannerError("Hostname resolution includes a non-private address; live execution denied.")
+    if not _is_allowed_scan_address(address):
+        raise ScannerError(
+            "Hostname resolution is outside RFC 1918, loopback, and link-local ranges; live execution denied."
+        )
     return str(address)
 
 
@@ -80,8 +99,10 @@ async def discover(target: str, scope: Scope):
         address = ipaddress.ip_address(target)
         if address.version != 4:
             raise ScannerError("Explicit IP target must be IPv4; IPv6 live execution is denied.")
-        if not (address.is_private or address.is_loopback or address.is_link_local):
-            raise ScannerError("Explicit IP target is not private, loopback, or link-local; live execution denied.")
+        if not _is_allowed_scan_address(address):
+            raise ScannerError(
+                "Explicit IP target is outside RFC 1918, loopback, and link-local ranges; live execution denied."
+            )
         scan_target = str(address)
     except ValueError:
         # Pin the scanner to the address we validated to avoid a second DNS lookup by Nmap.
