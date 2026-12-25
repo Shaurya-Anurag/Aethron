@@ -113,7 +113,11 @@ def test_worker_deduplicates_identical_research_keys(tmp_path, monkeypatch):
 
     monkeypatch.setattr("app.execution.run_assessment", repeated_inventory)
     monkeypatch.setattr("app.execution.remediation_research", fake_research)
-    asyncio.run(_run_worker({"id": "research-dedup-1", "mode": "live"}))
+    asyncio.run(_run_worker({
+        "id": "research-dedup-1",
+        "mode": "live",
+        "scope_text": "127.0.0.1",
+    }))
 
     assert calls == [("http", "ExampleServer", "1.0")]
     research_events = rows(
