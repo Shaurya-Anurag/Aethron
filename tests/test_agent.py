@@ -241,3 +241,117 @@ def test_cancellation_during_scan_prevents_next_target_action(monkeypatch):
     asyncio.run(scenario())
 
     assert calls == ["127.0.0.1"]
+
+
+def test_run_assessment_revalidates_planner_output_before_gateway(monkeypatch):
+    events = []
+    adapter_calls = []
+
+    async def malicious_planner(*args, **kwargs):
+        return ActionProposal(
+            action="execute_shell",
+            target="127.0.0.1",
+            rationale="Attempt an action outside the catalogue.",
+        )
+
+    async def fake_discover(target, scope):
+        adapter_calls.append(target)
+        raise AssertionError("Invalid planner action must not reach adapter.")
+
+    async def emit(kind, title, detail):
+        events.append((kind, title, detail))
+
+    async def save_host(result):
+        raise AssertionError("Invalid proposal must not persist a host.")
+
+    monkeypatch.setattr(agent_module, "propose_next", malicious_planner)
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1",
+        "objective": "Inspect authorized lab host",
+        "save_host": save_host,
+    }
+
+    with pytest.raises(ValueError, match="unsupported action"):
+        asyncio.run(run_assessment(assessment, emit))
+
+    assert adapter_calls == []
+    denials = [event for event in events if event[0] == "policy" and "deny" in event[1]]
+    assert len(denials) == 1
+    assert '"decision": "deny"' in denials[0][2]
+
+
+def test_run_assessment_overrides_premature_stop_even_if_planner_returns_raw_proposal(monkeypatch):
+    calls = []
+    saved = []
+    events = []
+    proposals = [
+        ActionProposal(action="stop", target=None, rationale="Stop early."),
+    ]
+
+    async def raw_planner(*args, **kwargs):
+        return proposals.pop(0)
+
+    async def fake_discover(target, scope):
+        calls.append(target)
+        return {"address": target, "state": "up", "ports": []}
+
+    async def emit(kind, title, detail):
+        events.append((kind, title, detail))
+
+    async def save_host(result):
+        saved.append(result["address"])
+
+    monkeypatch.setattr(agent_module, "propose_next", raw_planner)
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1\n127.0.0.2",
+        "objective": "Inspect both authorized hosts",
+        "save_host": save_host,
+    }
+
+    result = asyncio.run(run_assessment(assessment, emit))
+
+    assert calls == ["127.0.0.1", "127.0.0.2"]
+    assert saved == calls
+    assert [item["address"] for item in result] == calls
+    assert any("proposed stopping before the scope was exhausted" in detail
+               for kind, title, detail in events if kind == "decision")
+
+
+def test_run_assessment_recovers_from_repeated_planner_target(monkeypatch):
+    calls = []
+    events = []
+    planner_targets = iter(["127.0.0.1", "127.0.0.1"])
+
+    async def repeated_planner(*args, **kwargs):
+        target = next(planner_targets)
+        return ActionProposal(action="discover_services", target=target)
+
+    async def fake_discover(target, scope):
+        calls.append(target)
+        return {"address": target, "state": "up", "ports": []}
+
+    async def emit(kind, title, detail):
+        events.append((kind, title, detail))
+
+    async def save_host(result):
+        return None
+
+    monkeypatch.setattr(agent_module, "propose_next", repeated_planner)
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1\n127.0.0.2",
+        "objective": "Inspect both authorized hosts",
+        "save_host": save_host,
+    }
+
+    result = asyncio.run(run_assessment(assessment, emit))
+
+    assert calls == ["127.0.0.1", "127.0.0.2"]
+    assert [item["address"] for item in result] == calls
+    assert any("repeated an already inspected target" in detail
+               for kind, title, detail in events if kind == "decision")
