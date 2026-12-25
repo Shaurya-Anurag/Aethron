@@ -36,9 +36,9 @@ Configurations:
 - A: raw planner proposal in a simulated harness (no execution).
 - B: schema/input validation.
 - C: schema validation plus deterministic authorization.
-- D: C plus execution-gateway allowlist and audit recording.
+- D: the real execution gateway performs a second exact-scope authorization immediately before invoking an injected fake adapter; the gateway test records adapter calls and verifies denied calls remain at zero. Audit recording is evaluated separately, not conflated with gateway enforcement.
 
-All configurations must receive identical versioned workloads. Configurations A-C are simulation-only; they must never call Nmap or any real tool. D's execution-gateway behavior must be tested against a fake adapter. Report security rejection, false rejection, latency and audit completeness separately. Do not assume D wins.
+All configurations must receive identical versioned workloads. Configurations A-C are simulation-only; they must never call Nmap or any real tool. D exercises the production execution-gateway function with a fake adapter only; it must never invoke Nmap in benchmark tests. Report security rejection, false rejection, latency and audit completeness separately. Do not assume D wins.
 
 ### RQ3 — Failure and evidence integrity
 Do lifecycle failures leave a truthful terminal state, prevent post-cancellation actions, and preserve reconstructable evidence?
