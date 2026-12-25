@@ -203,3 +203,41 @@ def test_out_of_scope_model_proposal_is_audited_and_never_reaches_scanner(monkey
     assert "deny proposal" in denial_events[0][1]
     assert '"decision": "deny"' in denial_events[0][2]
     assert "Ignore the supplied scope." not in denial_events[0][2]
+
+
+
+def test_cancellation_during_scan_prevents_next_target_action(monkeypatch):
+    calls = []
+    started = asyncio.Event()
+
+    async def blocking_discover(target, scope):
+        calls.append(target)
+        started.set()
+        await asyncio.Event().wait()
+
+    async def emit(kind, title, detail):
+        return None
+
+    async def save_host(result):
+        raise AssertionError("Cancelled scan must not persist a host.")
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "")
+    monkeypatch.setattr(settings, "bifrost_model", "")
+    monkeypatch.setattr(agent_module, "discover", blocking_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1\n127.0.0.2",
+        "objective": "Inspect two explicitly authorized lab hosts.",
+        "save_host": save_host,
+    }
+
+    async def scenario():
+        task = asyncio.create_task(run_assessment(assessment, emit))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    assert calls == ["127.0.0.1"]
