@@ -221,6 +221,7 @@ def test_scanner_timeout_kills_and_reaps_subprocess(monkeypatch):
             self.stderr = FakeStream(blocked_event=self._exited)
 
         async def wait(self):
+            self.wait_called = True
             started.set()
             await self._exited.wait()
             return self.returncode
