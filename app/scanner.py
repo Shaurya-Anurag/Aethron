@@ -117,10 +117,10 @@ async def discover(target: str, scope: Scope):
     if process.returncode not in (0, 1):
         raise ScannerError(stderr.decode(errors="replace")[-1200:] or "Nmap failed.")
 
-    return parse_nmap_xml(stdout, target)
+    return parse_nmap_xml(stdout, target, expected_address=scan_target)
 
 
-def parse_nmap_xml(stdout: bytes, target: str) -> dict:
+def parse_nmap_xml(stdout: bytes, target: str, expected_address: str | None = None) -> dict:
     """Parse scanner output fail-closed; reject malformed or ambiguous service records."""
     if len(stdout) > MAX_NMAP_XML_BYTES:
         raise ScannerError("Scanner XML exceeded the configured output size limit.")
@@ -139,6 +139,18 @@ def parse_nmap_xml(stdout: bytes, target: str) -> dict:
         return {"address": target, "state": "unknown", "ports": []}
 
     host = hosts[0]
+    if expected_address is not None:
+        expected = ipaddress.ip_address(expected_address)
+        reported = []
+        for item in host.findall("address"):
+            if item.get("addrtype") == "ipv4":
+                try:
+                    reported.append(ipaddress.ip_address(item.get("addr", "")))
+                except ValueError as exc:
+                    raise ScannerError("Scanner output contained an invalid host address.") from exc
+        if len(reported) != 1 or reported[0] != expected:
+            raise ScannerError("Scanner output host address did not match the pinned scan target.")
+
     status = host.find("status")
     ports = []
     seen = set()
