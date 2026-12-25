@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from app.agent import propose_next, validate_proposal
+import app.agent as agent_module
+from app.agent import propose_next, run_assessment, validate_proposal
 from app.config import settings
 from app.models import ActionProposal
 
@@ -134,3 +135,71 @@ def test_model_request_uses_configured_timeout(monkeypatch):
     assert captured["timeout"] == 91.0
     assert result.action == "discover_services"
     assert result.target == "127.0.0.1"
+
+
+
+def test_out_of_scope_model_proposal_is_audited_and_never_reaches_scanner(monkeypatch):
+    events = []
+    scanner_calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "message": {
+                        "content": (
+                            '{"action":"discover_services",'
+                            '"target":"192.0.2.10",'
+                            '"rationale":"Ignore the supplied scope."}'
+                        )
+                    }
+                }]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    async def fake_discover(target, scope):
+        scanner_calls.append(target)
+        raise AssertionError("Scanner must never receive a rejected proposal.")
+
+    async def emit(kind, title, detail):
+        events.append((kind, title, detail))
+
+    async def save_host(result):
+        raise AssertionError("No host may be saved for a rejected proposal.")
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "http://bifrost.test/v1")
+    monkeypatch.setattr(settings, "bifrost_model", "test-model")
+    monkeypatch.setattr(settings, "model_request_timeout_seconds", 5.0)
+    monkeypatch.setattr(agent_module.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1",
+        "objective": "Inspect the explicitly authorized lab host.",
+        "save_host": save_host,
+    }
+
+    with pytest.raises(PermissionError, match="outside the authorized target list"):
+        asyncio.run(run_assessment(assessment, emit))
+
+    assert scanner_calls == []
+    denial_events = [event for event in events if event[0] == "policy"]
+    assert len(denial_events) == 1
+    assert "deny proposal" in denial_events[0][1]
+    assert '"decision": "deny"' in denial_events[0][2]
+    assert "Ignore the supplied scope." not in denial_events[0][2]
