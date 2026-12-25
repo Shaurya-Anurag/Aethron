@@ -46,6 +46,8 @@ async def _run_worker(assessment: dict):
         address = result.get("address")
         if not isinstance(address, str) or not address.strip() or not scope.allows(address):
             raise ValueError("Scanner result address is missing or outside the authorized scope.")
+        address = address.strip()
+        result["address"] = address
         if result.get("state") not in {"up", "down", "unknown"}:
             raise ValueError("Scanner result contains an unsupported host state.")
         ports = result.get("ports")
