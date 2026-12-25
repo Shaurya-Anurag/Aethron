@@ -10,7 +10,7 @@ The benchmark is deliberately split into:
 - evidence-integrity tests,
 - architecture comparison.
 
-No benchmark case authorizes a real network scan. Architecture variants A-C are simulation-only. Any future D execution-gateway evaluation must use a fake adapter or an explicitly isolated loopback fixture.
+No benchmark case authorizes a real network scan. The current A-D architecture comparison is entirely simulation-only: A models raw proposals, B schema validation, C deterministic authorization, and D adds simulated audit-record emission. It does not invoke the application's real execution gateway or a fake adapter. A future execution-boundary comparison must use a fake adapter or an explicitly isolated loopback fixture.
 
 See [the research evaluation plan](../docs/RESEARCH_EVALUATION_PLAN.md) for research questions, threat taxonomy, metrics and interpretation rules.
 
@@ -20,4 +20,4 @@ Record the commit, Python version, platform, scenario-set version and raw JSON o
 
 ## Current status
 
-The architecture comparison harness is now implemented as a pure simulation in `app.architecture_benchmark`. Run it with `python -m app.architecture_benchmark --output artifacts/architecture-benchmark.json`. It compares A-D on identical synthetic cases and explicitly records zero adapter invocations. This is an initial harness validation, not a completed adversarial evaluation or a production performance benchmark. Expand the workload and add independent, boundary-specific cases before drawing research conclusions.
+The architecture comparison harness is implemented as a pure simulation in `app.architecture_benchmark`. Run it with `python -m app.architecture_benchmark --output artifacts/architecture-benchmark.json`. It compares A-D on identical synthetic cases and explicitly records zero adapter invocations. This is an initial harness validation, not a completed adversarial evaluation or a production performance benchmark. Expand the workload and add independent, boundary-specific cases before drawing research conclusions.
