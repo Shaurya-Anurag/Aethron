@@ -15,7 +15,7 @@ from .database import init_db, connect, rows, one
 from .models import AssessmentCreate, FindingCreate, FindingDecision
 from .scope import parse_scope
 from .reporting import build_report
-from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments
+from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments, _transition
 
 BASE = Path(__file__).parent
 @asynccontextmanager
@@ -107,15 +107,17 @@ async def run(aid: str):
         raise HTTPException(409, "Assessment is already running.")
     if assessment["status"] == "complete":
         raise HTTPException(409, "Assessment is already complete. Create a new assessment to run it again.")
-    with connect() as db:
-        db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", ("running", now(), aid))
-    event(aid, "system", "Execution queued", "Assessment worker accepted the run.")
+    _transition(
+        aid, "running", "system", "Execution queued",
+        "Assessment worker accepted the run.",
+    )
     try:
         start_assessment(assessment)
     except RuntimeError as exc:
-        with connect() as db:
-            db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", ("needs_attention", now(), aid))
-        event(aid, "warning", "Execution queue rejected", str(exc)[:500])
+        _transition(
+            aid, "needs_attention", "warning", "Execution queue rejected",
+            str(exc)[:500],
+        )
         raise HTTPException(409, str(exc))
     return {"status": "running", "id": aid}
 
