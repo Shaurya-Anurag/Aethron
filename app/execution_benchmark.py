@@ -44,7 +44,7 @@ async def _run_gateway(case, adapter_calls):
         adapter_calls.append(target)
         return {"address": target, "state": "up", "ports": []}
 
-    scope = parse_scope("\\n".join(case["inventory"]))
+    scope = parse_scope("\n".join(case["inventory"]))
     try:
         await execute_discovery(case["target"], scope, adapter=fake_adapter)
         return True, "gateway_allowed"
@@ -151,7 +151,7 @@ def main():
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\\n", encoding="utf-8")
+        args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
 
