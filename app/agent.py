@@ -4,7 +4,7 @@ import httpx
 
 from .config import settings
 from .models import ActionProposal
-from .policy_audit import build_allow_record
+from .policy_audit import build_allow_record, build_deny_record
 from .scope import parse_scope, authorize
 from .scanner import discover
 
@@ -159,22 +159,46 @@ async def run_assessment(assessment: dict, emit):
     )
 
     for _ in range(len(targets) + 2):
-        proposal = await propose_next(assessment["objective"], observations, targets)
-        # The planner rationale is untrusted context; this separate record states
-        # the deterministic rule that authorized the normalized proposal.
-        await emit(
-            "policy",
-            f"Policy decision: allow {proposal.action}",
-            json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
-        )
+        try:
+            proposal = await propose_next(assessment["objective"], observations, targets)
+        except (ValueError, PermissionError) as exc:
+            record = build_deny_record(
+                targets,
+                observations,
+                reason="proposal_validation_rejected",
+                error_type=type(exc).__name__,
+            )
+            await emit("policy", "Policy decision: deny proposal", json.dumps(record, sort_keys=True))
+            raise
         await emit(
             "decision",
             f"Planner: {proposal.action}",
             proposal.rationale or "No rationale supplied.",
         )
         if proposal.action == "stop":
+            await emit(
+                "policy",
+                "Policy decision: allow stop",
+                json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
+            )
             break
-        authorize(scope, proposal.target)
+        try:
+            authorize(scope, proposal.target)
+        except PermissionError as exc:
+            record = build_deny_record(
+                targets, observations,
+                reason="scope_authorization_rejected",
+                error_type=type(exc).__name__,
+                target=proposal.target,
+                action=proposal.action,
+            )
+            await emit("policy", "Policy decision: deny scope authorization", json.dumps(record, sort_keys=True))
+            raise
+        await emit(
+            "policy",
+            f"Policy decision: allow {proposal.action}",
+            json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
+        )
         result = await discover(proposal.target, scope)
         observations.append(result)
         await emit(
