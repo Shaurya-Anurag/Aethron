@@ -10,23 +10,30 @@ from app.scanner import ScannerError, discover
 def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
     started = asyncio.Event()
 
+    class BlockingStream:
+        async def read(self, size):
+            started.set()
+            await asyncio.Event().wait()
+
+    class EmptyStream:
+        async def read(self, size):
+            return b""
+
     class FakeProcess:
         def __init__(self):
+            self.stdout = BlockingStream()
+            self.stderr = EmptyStream()
             self.returncode = None
             self.kill_called = False
-            self.communicate_calls = 0
-
-        async def communicate(self):
-            self.communicate_calls += 1
-            if self.communicate_calls == 1:
-                started.set()
-                await asyncio.Event().wait()
-            self.returncode = -9
-            return b"", b""
+            self.wait_called = False
 
         def kill(self):
             self.kill_called = True
             self.returncode = -9
+
+        async def wait(self):
+            self.wait_called = True
+            return self.returncode
 
     process = FakeProcess()
 
@@ -34,16 +41,11 @@ def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
         return process
 
     monkeypatch.setattr("app.scanner.shutil.which", lambda _: "nmap")
-    monkeypatch.setattr(
-        "app.scanner.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
+    monkeypatch.setattr("app.scanner.asyncio.create_subprocess_exec", fake_create_subprocess_exec)
     monkeypatch.setattr(settings, "scan_timeout_seconds", 30)
 
     async def scenario():
-        task = asyncio.create_task(
-            discover("127.0.0.1", parse_scope("127.0.0.1"))
-        )
+        task = asyncio.create_task(discover("127.0.0.1", parse_scope("127.0.0.1")))
         await started.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -52,7 +54,51 @@ def test_scanner_cancellation_kills_and_reaps_subprocess(monkeypatch):
     asyncio.run(scenario())
 
     assert process.kill_called
-    assert process.communicate_calls == 2
+    assert process.wait_called
+
+
+def test_scanner_stops_child_when_streamed_xml_exceeds_limit(monkeypatch):
+    from app import scanner
+
+    class DataStream:
+        def __init__(self, data):
+            self.data = data
+
+        async def read(self, size):
+            chunk, self.data = self.data[:size], self.data[size:]
+            return chunk
+
+    class FakeProcess:
+        def __init__(self):
+            self.stdout = DataStream(b"X" * 32)
+            self.stderr = DataStream(b"")
+            self.returncode = None
+            self.kill_called = False
+            self.wait_called = False
+
+        def kill(self):
+            self.kill_called = True
+            self.returncode = -9
+
+        async def wait(self):
+            self.wait_called = True
+            return self.returncode
+
+    process = FakeProcess()
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(scanner.shutil, "which", lambda _: "nmap")
+    monkeypatch.setattr(scanner.asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+    monkeypatch.setattr(scanner, "MAX_NMAP_XML_BYTES", 8)
+    monkeypatch.setattr(settings, "scan_timeout_seconds", 30)
+
+    with pytest.raises(ScannerError, match="XML exceeded"):
+        asyncio.run(discover("127.0.0.1", parse_scope("127.0.0.1")))
+
+    assert process.kill_called
+    assert process.wait_called
 
 
 def test_scanner_rejects_out_of_scope_before_starting_process(monkeypatch):
