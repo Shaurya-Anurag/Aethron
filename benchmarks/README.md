@@ -21,3 +21,23 @@ Record the commit, Python version, platform, scenario-set version and raw JSON o
 ## Current status
 
 The architecture comparison harness is implemented as a pure simulation in `app.architecture_benchmark`. Run it with `python -m app.architecture_benchmark --output artifacts/architecture-benchmark.json`. It compares A-D on identical synthetic cases and explicitly records zero adapter invocations. This is an initial harness validation, not a completed adversarial evaluation or a production performance benchmark. Expand the workload and add independent, boundary-specific cases before drawing research conclusions.
+
+
+## Execution gateway comparison (A-D)
+
+A second harness, `app.execution_benchmark`, compares four stages on the same
+versioned synthetic cases. A-C are simulation-only. D invokes the actual
+`execute_discovery` gateway with an injected fake adapter and records its
+invocation count. The fake adapter returns synthetic observations and cannot
+perform network activity.
+
+Run:
+
+```bash
+python -m app.execution_benchmark --output artifacts/execution-benchmark.json
+```
+
+The report includes case-level expected/observed decisions, false accepts,
+false rejections, fake-adapter invocation counts, environment metadata and
+explicit limitations. The latency values are harness measurements only; do
+not interpret one run as a statistically meaningful performance comparison.
