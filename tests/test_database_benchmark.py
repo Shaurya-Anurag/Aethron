@@ -17,6 +17,7 @@ def test_sqlite_concurrency_benchmark_accounts_for_every_write(tmp_path):
     assert report["results"]["throughput_writes_per_second"] > 0
     assert report["results"]["latency_ms"]["median"] >= 0
     assert report["results"]["latency_ms"]["p95"] >= report["results"]["latency_ms"]["median"]
+    assert report["environment"]["commit_source"] in {"GITHUB_SHA", "git_rev_parse_HEAD", "AETHRON_COMMIT", "unavailable"}
     assert report["configuration"]["sqlite_busy_timeout_ms"] == 5000
 
 
