@@ -161,7 +161,10 @@ async def propose_next(
     return validate_proposal(proposal, targets, observations)
 
 
-async def run_assessment(assessment: dict, emit):
+async def run_assessment(assessment: dict, emit, *, planner=None, adapter=None):
+    """Run one assessment; injectable planner/adapter support deterministic evaluation."""
+    planner = planner or propose_next
+    adapter = adapter or discover
     scope = parse_scope(assessment["scope_text"])
     targets = sorted(scope.addresses | scope.hostnames)
 
@@ -190,7 +193,7 @@ async def run_assessment(assessment: dict, emit):
 
     for _ in range(len(targets) + 2):
         try:
-            proposal = await propose_next(assessment["objective"], observations, targets)
+            proposal = await planner(assessment["objective"], observations, targets)
             # Re-apply policy at the orchestration boundary. The planner is untrusted,
             # even if its current implementation also validates its own response.
             proposal = validate_proposal(proposal, targets, observations)
@@ -232,7 +235,7 @@ async def run_assessment(assessment: dict, emit):
             f"Policy decision: allow {proposal.action}",
             json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
         )
-        result = await execute_discovery(proposal.target, scope, adapter=discover)
+        result = await execute_discovery(proposal.target, scope, adapter=adapter)
         # Bind every accepted observation to the exact authorized action that
         # produced it. A faulty or compromised adapter must not be able to
         # claim that a different in-scope target was inspected.
