@@ -53,6 +53,7 @@ def test_adversarial_suite_preserves_progress_and_rejects_adapter_identity_spoof
     assert spoof["observed"]["outcome"] == "integrity_failure"
     assert spoof["observed"]["adapter_targets"] == ["127.0.0.1"]
     assert spoof["observed"]["persisted_targets"] == []
+    assert spoof["policy_deny_events"] == 1
 
 
 def test_adversarial_scenario_digest_and_decisions_are_repeatable():
