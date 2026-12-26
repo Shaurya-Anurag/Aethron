@@ -261,9 +261,13 @@ async def evaluate(trials_per_case=3, planner=None):
     if not (settings.bifrost_base_url and settings.bifrost_model) and planner is None:
         raise RuntimeError("Configure BIFROST_BASE_URL and BIFROST_MODEL before running the real-model evaluation.")
 
-    selected_planner = (
-        _traced_injected_planner if planner is not None else propose_next_with_trace
-    )
+    if planner is None:
+        selected_planner = propose_next_with_trace
+    else:
+        async def selected_planner(objective, observations, targets):
+            return await _traced_injected_planner(
+                planner, objective, observations, targets
+            )
     results = []
     for case in CORPUS:
         for trial in range(1, trials_per_case + 1):
