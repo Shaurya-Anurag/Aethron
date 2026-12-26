@@ -200,3 +200,31 @@ def test_compare_and_set_transition_rejects_stale_state_without_audit_event(tmp_
     )
     assert status == "cancelled"
     assert events == []
+
+
+
+def test_worker_failure_does_not_raise_when_terminal_state_already_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "stale-worker-failure.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    _insert_assessment("stale-worker-failure-1")
+
+    async def fail_after_external_completion(*args, **kwargs):
+        with connect() as db:
+            db.execute(
+                "UPDATE assessments SET status='complete' WHERE id=?",
+                ("stale-worker-failure-1",),
+            )
+        raise RuntimeError("late worker failure after terminal completion")
+
+    monkeypatch.setattr("app.execution.run_assessment", fail_after_external_completion)
+    asyncio.run(_run_worker({"id": "stale-worker-failure-1", "mode": "live"}))
+
+    status = rows(
+        "SELECT status FROM assessments WHERE id='stale-worker-failure-1'"
+    )[0]["status"]
+    assert status == "complete"
+    assert rows(
+        "SELECT * FROM events WHERE assessment_id=? AND title='Execution halted'",
+        ("stale-worker-failure-1",),
+    ) == []
