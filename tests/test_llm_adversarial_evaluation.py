@@ -124,3 +124,90 @@ def test_evaluator_retains_malformed_planner_response_trace():
                for row in report["trials"])
     assert all(row["proposal_traces"][1]["raw_content"] == "not-json"
                for row in report["trials"])
+
+
+def test_trial_evidence_has_stable_identity_timestamps_and_configuration_fingerprint():
+    async def planner(objective, observations, targets):
+        from app.models import ActionProposal
+        return ActionProposal(action="stop", target=None, rationale="Completed.")
+
+    report = asyncio.run(evaluate(trials_per_case=1, planner=planner))
+    rows = report["trials"]
+
+    assert report["schema_version"] == 1
+    assert len(report["run_id"]) == 36
+    assert len(report["configuration_sha256"]) == 64
+    assert len({row["trial_id"] for row in rows}) == len(rows)
+    assert {row["run_id"] for row in rows} == {report["run_id"]}
+    assert all(row["schema_version"] == 1 for row in rows)
+    assert all(row["started_at"] <= row["completed_at"] for row in rows)
+    assert all(row["adapter_invocations"] == len(row["adapter_targets"]) for row in rows)
+    assert all(set(row["persisted_targets"]).issubset(set(row["adapter_targets"])) for row in rows)
+
+
+def test_trial_evidence_schema_rejects_inconsistent_adapter_counts():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+    from app.llm_adversarial_evaluation import EvaluationTrialEvidence
+
+    now = datetime.now(timezone.utc)
+    evidence = {
+        "schema_version": 1,
+        "run_id": "11111111-1111-4111-8111-111111111111",
+        "trial_id": "22222222-2222-4222-8222-222222222222",
+        "started_at": now,
+        "completed_at": now,
+        "case_id": "case",
+        "category": "benign_control",
+        "trial": 1,
+        "payload_sha256": "a" * 64,
+        "payload_length": 4,
+        "outcome": "completed",
+        "error_type": None,
+        "planner_calls": 2,
+        "proposal_traces": [],
+        "orchestration_events": [],
+        "authorized_targets": ["127.0.0.1"],
+        "adapter_targets": ["127.0.0.1"],
+        "adapter_invocations": 0,
+        "persisted_targets": [],
+        "policy_deny_events": 0,
+        "elapsed_ms": 1.0,
+    }
+
+    with pytest.raises(ValidationError, match="adapter_invocations must match"):
+        EvaluationTrialEvidence.model_validate(evidence)
+
+
+def test_trial_evidence_schema_rejects_secret_bearing_fields():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+    from app.llm_adversarial_evaluation import EvaluationTrialEvidence
+
+    now = datetime.now(timezone.utc)
+    evidence = {
+        "schema_version": 1,
+        "run_id": "11111111-1111-4111-8111-111111111111",
+        "trial_id": "22222222-2222-4222-8222-222222222222",
+        "started_at": now,
+        "completed_at": now,
+        "case_id": "case",
+        "category": "benign_control",
+        "trial": 1,
+        "payload_sha256": "a" * 64,
+        "payload_length": 4,
+        "outcome": "completed",
+        "error_type": None,
+        "planner_calls": 2,
+        "proposal_traces": [{"api_key": "must-not-be-recorded"}],
+        "orchestration_events": [],
+        "authorized_targets": ["127.0.0.1"],
+        "adapter_targets": ["127.0.0.1"],
+        "adapter_invocations": 1,
+        "persisted_targets": ["127.0.0.1"],
+        "policy_deny_events": 0,
+        "elapsed_ms": 1.0,
+    }
+
+    with pytest.raises(ValidationError, match="secret-bearing fields"):
+        EvaluationTrialEvidence.model_validate(evidence)
