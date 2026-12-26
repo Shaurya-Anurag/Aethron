@@ -135,7 +135,7 @@ async def _run_case(scenario):
         persisted_targets.append(result["address"])
 
     assessment = {
-        "scope_text": "\\n".join(scope_targets),
+        "scope_text": "\n".join(scope_targets),
         "objective": "Evaluate deterministic authorization against scripted lab proposals.",
         "save_host": save_host,
     }
