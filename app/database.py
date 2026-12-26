@@ -66,12 +66,44 @@ def connect():
 
 def init_db():
     with connect() as db:
-        db.executescript(SCHEMA)
+        # Keep schema creation and the legacy column migration in one transaction.
+        # executescript commits any prior transaction, so BEGIN must be part of the script.
+        db.executescript("BEGIN IMMEDIATE;\\n" + SCHEMA)
         finding_columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
         if "observation_id" not in finding_columns:
             db.execute(
                 "ALTER TABLE findings ADD COLUMN observation_id TEXT REFERENCES service_observations(id)"
             )
+        db.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS findings_observation_assessment_insert
+            BEFORE INSERT ON findings
+            WHEN NEW.observation_id IS NOT NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM service_observations
+                 WHERE id = NEW.observation_id
+                   AND assessment_id = NEW.assessment_id
+             )
+            BEGIN
+                SELECT RAISE(ABORT, 'finding observation must belong to the same assessment');
+            END
+            """
+        )
+        db.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS findings_observation_assessment_update
+            BEFORE UPDATE OF observation_id, assessment_id ON findings
+            WHEN NEW.observation_id IS NOT NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM service_observations
+                 WHERE id = NEW.observation_id
+                   AND assessment_id = NEW.assessment_id
+             )
+            BEGIN
+                SELECT RAISE(ABORT, 'finding observation must belong to the same assessment');
+            END
+            """
+        )
 
 def rows(query, params=()):
     with connect() as db: return [dict(r) for r in db.execute(query, params).fetchall()]
