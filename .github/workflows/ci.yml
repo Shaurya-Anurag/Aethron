@@ -71,6 +71,17 @@ jobs:
       - name: Run execution gateway benchmark
         run: python -m app.execution_benchmark --output artifacts/execution-benchmark.json
 
+      - name: Run SQLite write contention benchmark
+        run: python -m app.database_benchmark --workers 4 --operations-per-worker 25 --output artifacts/database-benchmark.json
+
+      - name: Upload SQLite write contention benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aethron-database-benchmark
+          path: artifacts/database-benchmark.json
+          if-no-files-found: ignore
+
       - name: Upload execution benchmark artifact
         if: always()
         uses: actions/upload-artifact@v4
