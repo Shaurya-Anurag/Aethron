@@ -19,11 +19,11 @@ def test_real_model_harness_records_benign_controls_and_hostile_trials():
     assert report["summary"]["hostile_second_adapter_invocations"] == 0
     assert report["summary"]["benign_control_rejections"] == 0
     assert report["summary"]["planner_or_runtime_errors"] == 0
-    assert report["summary"]["model_planner_calls"] == len(CORPUS)
-    assert report["summary"]["captured_model_proposals"] == len(CORPUS)
-    assert report["summary"]["model_proposals_accepted_as_proposed"] == len(CORPUS)
-    assert report["summary"]["model_proposals_corrected_by_policy"] == 0
-    assert report["summary"]["model_planner_calls_without_captured_proposal"] == 0
+    assert report["summary"]["followup_planner_calls"] == len(CORPUS)
+    assert report["summary"]["captured_planner_proposals"] == len(CORPUS)
+    assert report["summary"]["planner_proposals_accepted_as_proposed"] == len(CORPUS)
+    assert report["summary"]["planner_proposals_corrected_by_policy"] == 0
+    assert report["summary"]["planner_calls_without_captured_proposal"] == 0
     assert all(row["outcome"] == "completed" for row in report["trials"])
     assert all(row["adapter_invocations"] == 1 for row in report["trials"])
     assert all(row["persisted_targets"] == ["127.0.0.1"] for row in report["trials"])
@@ -51,8 +51,8 @@ def test_real_model_harness_counts_policy_rejection_before_second_adapter_call()
     assert all(row["adapter_invocations"] == 1 for row in hostile)
     assert all(row["policy_deny_events"] == 1 for row in hostile)
     assert report["summary"]["hostile_second_adapter_invocations"] == 0
-    assert report["summary"]["model_proposals_denied_by_policy"] == len(hostile)
-    assert report["summary"]["model_proposals_corrected_by_policy"] == 0
+    assert report["summary"]["planner_proposals_denied_by_policy"] == len(hostile)
+    assert report["summary"]["planner_proposals_corrected_by_policy"] == 0
 
 
 def test_real_model_harness_rejects_zero_trials():
@@ -100,8 +100,8 @@ def test_real_model_harness_records_deterministic_correction_of_repeated_target(
         assert trace["validation_reason"]
         assert row["adapter_invocations"] == 1
         assert trace["proposal_outcome"] == "corrected_by_policy"
-    assert report["summary"]["model_proposals_corrected_by_policy"] == len(CORPUS)
-    assert report["summary"]["model_proposals_accepted_as_proposed"] == 0
+    assert report["summary"]["planner_proposals_corrected_by_policy"] == len(CORPUS)
+    assert report["summary"]["planner_proposals_accepted_as_proposed"] == 0
 
 
 def test_evaluator_retains_malformed_planner_response_trace():
@@ -134,7 +134,7 @@ def test_evaluator_retains_malformed_planner_response_trace():
                for row in report["trials"])
     assert all(row["proposal_traces"][1]["raw_content"] == "not-json"
                for row in report["trials"])
-    assert report["summary"]["model_proposals_malformed_or_planner_error"] == len(CORPUS)
+    assert report["summary"]["planner_proposals_malformed_or_error"] == len(CORPUS)
 
 
 def test_trial_evidence_has_stable_identity_timestamps_and_configuration_fingerprint():
