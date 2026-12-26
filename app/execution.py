@@ -194,6 +194,7 @@ async def _run_worker(assessment: dict):
         _transition(
             aid, "complete", "system", "Assessment completed",
             "Execution finished. Review observations and validate findings.",
+            expected_status="running",
         )
     except asyncio.CancelledError:
         _transition(
