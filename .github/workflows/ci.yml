@@ -46,6 +46,17 @@ jobs:
       - name: Run deterministic policy evaluation
         run: python -m app.evaluation --output artifacts/policy-evaluation.json
 
+      - name: Run adversarial orchestration evaluation
+        run: python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json
+
+      - name: Upload adversarial evaluation artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aethron-adversarial-evaluation
+          path: artifacts/adversarial-evaluation.json
+          if-no-files-found: ignore
+
       - name: Run execution gateway benchmark
         run: python -m app.execution_benchmark --output artifacts/execution-benchmark.json
 
