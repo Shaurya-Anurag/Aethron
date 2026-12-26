@@ -242,16 +242,19 @@ def cancel_assessment(aid: str) -> bool:
 
 def recover_interrupted_assessments():
     """Fail closed after a process restart; never mark an interrupted run complete."""
+    recovered = 0
     with connect() as db:
         interrupted = db.execute(
             "SELECT id FROM assessments WHERE status=? ORDER BY id", ("running",)
         ).fetchall()
         for row in interrupted:
             aid = row["id"]
-            db.execute(
+            cursor = db.execute(
                 "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
                 ("needs_attention", _now(), aid, "running"),
             )
+            if cursor.rowcount != 1:
+                continue
             db.execute(
                 "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
                 (
@@ -259,4 +262,5 @@ def recover_interrupted_assessments():
                     "Process restart detected while assessment was running; outcome requires operator review.",
                 ),
             )
-    return len(interrupted)
+            recovered += 1
+    return recovered
