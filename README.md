@@ -72,7 +72,11 @@ python -m app.injection_evaluation --output artifacts/injection-evaluation.json
 Run a concurrent SQLite write benchmark (four workers, 25 writes each):
 
 ```bash
-python -m app.database_benchmark --workers 4 --operations-per-worker 25 --output artifacts/database-benchmark.json
+# Five independent write-only rounds
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --output artifacts/database-write-benchmark.json
+
+# Five independent mixed rounds (20% reads, 80% writes)
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --read-ratio 0.2 --output artifacts/database-mixed-benchmark.json
 ```
 
 The benchmark reports write success, persisted-row reconciliation, throughput, and mean/median/p95/p99/max operation latency. It uses a temporary local database and synthetic inserts; results are environment-specific and are not production capacity guarantees.
