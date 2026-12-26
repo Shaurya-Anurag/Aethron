@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from .config import settings
 
+DB_BUSY_TIMEOUT_SECONDS = 5.0
+
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS assessments (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, objective TEXT NOT NULL,
@@ -55,7 +57,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_findings_identity
 def connect():
     path = Path(settings.database_path)
     if path.parent != Path('.'): path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=DB_BUSY_TIMEOUT_SECONDS)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
     try:
