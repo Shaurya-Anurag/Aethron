@@ -194,3 +194,70 @@ def test_report_fences_evidence_that_contains_markdown_code_closers():
     assert "# forged scope heading" in report
     assert "# forged evidence heading" in report
     assert "Observed\n```\n# forged evidence heading" in report
+
+
+
+def test_report_escapes_finding_and_scanner_metadata():
+    assessment = {
+        "name": "Metadata test",
+        "status": "complete",
+        "id": "id-with-*markup*",
+        "objective": "Review untrusted scanner metadata",
+        "scope_text": "127.0.0.1",
+    }
+    hosts = [{
+        "address": "127.0.0.1",
+        "state": "up",
+        "ports_json": json.dumps([{
+            "port": 80,
+            "service": "[click](javascript:alert(1))",
+            "product": "# forged product",
+            "version": "1.0",
+        }]),
+    }]
+    finding = {
+        "id": "finding-*1*",
+        "title": "[forged](javascript:alert(1))",
+        "severity": "high",
+        "host": "127.0.0.1",
+        "service": "TCP/80",
+        "confidence": "high",
+        "status": "needs_validation",
+        "evidence": "Evidence",
+        "remediation": "Do *not* execute [this](javascript:alert(1)).",
+    }
+    report = build_report(assessment, hosts, [finding], [])
+
+    assert r"id-with-\*markup\*" in report
+    assert r"\[click\]" in report
+    assert r"\# forged product" in report
+    assert r"\[forged\]" in report
+    assert r"Do \*not\* execute \[this\]" in report
+    assert "javascript:alert(1))" not in report
+
+
+def test_reference_link_rejects_ambiguous_and_control_character_urls():
+    assessment = {
+        "name": "URL validation",
+        "status": "complete",
+        "id": "url-test",
+        "objective": "Review URL handling",
+        "scope_text": "127.0.0.1",
+    }
+    events = [{
+        "kind": "research",
+        "title": "Research",
+        "at": "2026-12-26T00:00:00Z",
+        "detail": json.dumps({"references": [
+            {"title": "Bad port", "url": "https://example.test:99999/path"},
+            {"title": "Newline URL", "url": "https://example.test/path\\n[click](javascript:alert(1))"},
+            {"title": "Angle URL", "url": "https://example.test/<script>"},
+            {"title": "Valid URL", "url": "https://example.test/a_(b)"},
+        ]}),
+    }]
+    report = build_report(assessment, [], [], events)
+
+    assert "[Bad port](" not in report
+    assert "[Newline URL](" not in report
+    assert "[Angle URL](" not in report
+    assert "https://example.test/a_%28b%29" in report
