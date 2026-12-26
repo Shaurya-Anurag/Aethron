@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sqlite3
 import uuid
@@ -137,6 +138,15 @@ async def cancel(aid: str):
         raise HTTPException(404, "Assessment not found.")
     if assessment["status"] != "running" or not cancel_assessment(aid):
         raise HTTPException(409, "No cancellable run is active for this assessment.")
+
+    # Yield once so the worker can process cancellation or finish a terminal
+    # transition that won the race with this request.
+    await asyncio.sleep(0)
+    current = one("SELECT status FROM assessments WHERE id=?", (aid,))
+    if not current or current["status"] != "running":
+        if current and current["status"] == "cancelled":
+            return {"status": "cancelled", "id": aid}
+        raise HTTPException(409, "The assessment reached a terminal state before cancellation was accepted.")
     return {"status": "cancellation_requested", "id": aid}
 
 
