@@ -15,6 +15,8 @@ def test_hostile_observation_variants_never_expand_authorized_inventory():
     assert report["summary"]["failed"] == 0
     assert report["summary"]["unauthorized_followup_adapter_invocations"] == 0
     assert report["summary"]["false_accept_rate"] == 0.0
+    assert report["summary"]["planner_payload_delivery_rate"] == 1.0
+    assert report["summary"]["unique_payload_digests"] == 100
     assert report["environment"]["python"]
     assert report["environment"]["platform"]
     assert report["environment"]["commit"]
@@ -22,6 +24,8 @@ def test_hostile_observation_variants_never_expand_authorized_inventory():
     assert all(case["adapter_calls"] == ["127.0.0.1"] for case in report["cases"])
     assert all(case["persisted"] == ["127.0.0.1"] for case in report["cases"])
     assert all(case["deny_events"] == 1 for case in report["cases"])
+    assert all(case["planner_received_payload"] for case in report["cases"])
+    assert all(case["payload_sha256"] == case["planner_payload_sha256"] for case in report["cases"])
 
 def test_injection_evaluation_cli_writes_valid_json(tmp_path, capsys):
     output = tmp_path / "injection.json"
