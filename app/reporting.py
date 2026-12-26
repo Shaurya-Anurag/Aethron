@@ -66,7 +66,7 @@ def _reference_link(title, url):
         valid = False
     if not valid:
         return label
-    destination = quote(str(url), safe=":/?&=#%+;,@!
+    destination = quote(str(url), safe=":/?&=#%+;,@!$*-._~")
     return f"[{label}]({destination})"
 
 
