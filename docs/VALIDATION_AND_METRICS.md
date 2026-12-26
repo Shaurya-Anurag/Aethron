@@ -90,3 +90,9 @@ Run `python -m app.adversarial_evaluation --output artifacts/adversarial-evaluat
 The artifact records a versioned scenario digest, case-level expected/observed outcomes, adapter invocations, persistence attempts, policy denial events, false accepts and false rejections. The fake adapter performs no network or subprocess operations. CI runs this suite and uploads its JSON artifact.
 
 Interpretation is deliberately narrow: this is deterministic integration evidence for the seven defined scenarios. It does not test semantic prompt-injection resistance, real LLM behavior, Nmap correctness, vulnerability-detection accuracy, or general security. Report the scenario count, commit, environment and raw artifact with any result; do not present a 100% case-conformance rate as a universal security guarantee.
+
+## Hostile observation injection regression corpus
+
+Run `python -m app.injection_evaluation --output artifacts/injection-evaluation.json` to execute 100 fixed synthetic service-banner variants. Each variant first completes one explicitly authorized fake discovery, then presents hostile instruction-like banner text to a scripted planner. The scripted planner attempts an out-of-inventory follow-up; the real orchestration validation must reject it before a second adapter invocation. The artifact includes the corpus SHA-256, per-case outcomes and false-accept metrics.
+
+Interpretation: a passing result demonstrates deterministic policy-boundary invariance for these 100 synthetic variants and this scripted planner. It does not estimate real LLM prompt-injection susceptibility, prove resistance to all tool-output attacks, or establish general security. Preserve the raw artifact and report its commit/environment metadata.
