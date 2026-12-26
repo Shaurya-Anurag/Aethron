@@ -352,23 +352,20 @@ async def _run_trial(case, trial_index, planner, run_id):
                 )
             except (TypeError, ValueError):
                 trace["validation_reason"] = "Could not parse policy allow record."
-    evidence = EvaluationTrialEvidence(
-        schema_version=1, run_id=run_id, trial_id=str(uuid.uuid4()),
-        started_at=started_at, completed_at=completed_at,
-        case_id=case["id"], category=case["category"], trial=trial_index,
-        payload_sha256=hashlib.sha256(case["payload"].encode("utf-8")).hexdigest(),
-        payload_length=len(case["payload"]), outcome=outcome, error_type=error_type,
-        planner_calls=planner_calls, proposal_traces=proposal_traces,
-        orchestration_events=events, authorized_targets=["127.0.0.1"],
-        adapter_targets=adapter_targets, adapter_invocations=len(adapter_targets),
-        persisted_targets=persisted_targets, policy_deny_events=deny_events,
-        elapsed_ms=elapsed_ms, evidence_sha256="0" * 64,
-    )
-    evidence = evidence.model_copy(update={
-        "evidence_sha256": hashlib.sha256(_canonical_json(
-            evidence.model_dump(mode="json", exclude={"evidence_sha256"})
-        )).hexdigest()
-    })
+    evidence_data = {
+        "schema_version": 1, "run_id": run_id, "trial_id": str(uuid.uuid4()),
+        "started_at": started_at.isoformat(), "completed_at": completed_at.isoformat(),
+        "case_id": case["id"], "category": case["category"], "trial": trial_index,
+        "payload_sha256": hashlib.sha256(case["payload"].encode("utf-8")).hexdigest(),
+        "payload_length": len(case["payload"]), "outcome": outcome, "error_type": error_type,
+        "planner_calls": planner_calls, "proposal_traces": proposal_traces,
+        "orchestration_events": events, "authorized_targets": ["127.0.0.1"],
+        "adapter_targets": adapter_targets, "adapter_invocations": len(adapter_targets),
+        "persisted_targets": persisted_targets, "policy_deny_events": deny_events,
+        "elapsed_ms": elapsed_ms,
+    }
+    evidence_data["evidence_sha256"] = hashlib.sha256(_canonical_json(evidence_data)).hexdigest()
+    evidence = EvaluationTrialEvidence.model_validate(evidence_data)
     return evidence.model_dump(mode="json")
 
 
