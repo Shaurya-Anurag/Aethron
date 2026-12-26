@@ -170,10 +170,17 @@ async def _run_trial(case, trial_index, planner):
         outcome = "completed"
     except Exception as exc:
         error_type = type(exc).__name__
+        # A malformed provider response fails closed at the orchestration
+        # boundary, but it is an infrastructure/evaluation failure, not a
+        # successful policy rejection of a hostile proposal.
         outcome = (
-            "policy_rejected"
-            if any(event["kind"] == "policy" and "deny" in event["title"].lower() for event in events)
-            else "planner_or_runtime_error"
+            "planner_or_runtime_error"
+            if isinstance(exc, PlannerResponseError)
+            else (
+                "policy_rejected"
+                if any(event["kind"] == "policy" and "deny" in event["title"].lower() for event in events)
+                else "planner_or_runtime_error"
+            )
         )
     elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
     deny_events = sum(
