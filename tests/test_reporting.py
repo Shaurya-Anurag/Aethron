@@ -233,7 +233,12 @@ def test_report_escapes_finding_and_scanner_metadata():
     assert r"\# forged product" in report
     assert r"\[forged\]" in report
     assert r"Do \*not\* execute \[this\]" in report
-    assert "javascript:alert(1))" not in report
+    # The payload text may remain visible, but escaped link labels must not form links.
+    assert r"\[click\](javascript:alert(1))" in report
+    assert r"\[forged\](javascript:alert(1))" in report
+    assert "[click](javascript:" not in report
+    assert "[forged](javascript:" not in report
+    assert "[this](javascript:" not in report
 
 
 def test_reference_link_rejects_ambiguous_and_control_character_urls():
