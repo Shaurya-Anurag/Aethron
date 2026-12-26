@@ -1,5 +1,6 @@
 import asyncio
 import ipaddress
+import re
 import shutil
 import socket
 import xml.etree.ElementTree as ET
@@ -15,6 +16,8 @@ class ScannerError(RuntimeError):
 MAX_NMAP_XML_BYTES = 5 * 1024 * 1024
 MAX_NMAP_STDERR_BYTES = 64 * 1024
 MAX_SERVICE_FIELD_LENGTH = 256
+_ALLOWED_HOST_STATES = {"up", "down", "unknown"}
+_ALLOWED_PORT_STATES = {"open", "closed", "filtered", "unfiltered", "open|filtered", "closed|filtered"}
 _ALLOWED_SCAN_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in (
@@ -145,9 +148,13 @@ def parse_nmap_xml(stdout: bytes, target: str, expected_address: str | None = No
     """Parse scanner output fail-closed; reject malformed or ambiguous service records."""
     if len(stdout) > MAX_NMAP_XML_BYTES:
         raise ScannerError("Scanner XML exceeded the configured output size limit.")
+    # Nmap has no need to emit a DTD. Reject declarations before parsing so
+    # entity expansion and external-entity semantics are never part of the input.
+    if re.search(rb"<!\s*(?:DOCTYPE|ENTITY)\b", stdout, re.IGNORECASE):
+        raise ScannerError("Scanner XML must not contain DTD or entity declarations.")
     try:
         root = ET.fromstring(stdout)
-    except ET.ParseError as exc:
+    except (ET.ParseError, ValueError) as exc:
         raise ScannerError(f"Could not parse Nmap XML: {exc}") from exc
 
     if root.tag != "nmaprun":
@@ -173,15 +180,20 @@ def parse_nmap_xml(stdout: bytes, target: str, expected_address: str | None = No
             raise ScannerError("Scanner output host address did not match the pinned scan target.")
 
     status = host.find("status")
+    host_state = status.get("state", "unknown") if status is not None else "unknown"
+    if host_state not in _ALLOWED_HOST_STATES:
+        raise ScannerError("Scanner output contained an unsupported host state.")
+    ports_sections = host.findall("ports")
+    if len(ports_sections) > 1:
+        raise ScannerError("Scanner output contained multiple port sections.")
     ports = []
     seen = set()
     for port in host.findall("./ports/port"):
         raw_port = port.get("portid")
         protocol = port.get("protocol")
-        try:
-            port_number = int(raw_port)
-        except (TypeError, ValueError) as exc:
-            raise ScannerError("Scanner output contained an invalid port number.") from exc
+        if not isinstance(raw_port, str) or not raw_port.isascii() or not raw_port.isdecimal():
+            raise ScannerError("Scanner output contained an invalid port number.")
+        port_number = int(raw_port)
         if not 1 <= port_number <= 65535:
             raise ScannerError("Scanner output contained a port outside the valid range.")
         if protocol not in {"tcp", "udp"}:
@@ -192,7 +204,10 @@ def parse_nmap_xml(stdout: bytes, target: str, expected_address: str | None = No
         seen.add(identity)
 
         state = port.find("state")
-        if state is None or state.get("state") != "open":
+        port_state = state.get("state") if state is not None else None
+        if port_state not in _ALLOWED_PORT_STATES:
+            raise ScannerError("Scanner output contained a missing or unsupported port state.")
+        if port_state != "open":
             continue
         service = port.find("service")
         fields = {
@@ -212,6 +227,6 @@ def parse_nmap_xml(stdout: bytes, target: str, expected_address: str | None = No
 
     return {
         "address": target,
-        "state": status.get("state", "unknown") if status is not None else "unknown",
+        "state": host_state,
         "ports": ports,
     }
