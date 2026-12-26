@@ -81,6 +81,14 @@ python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds
 
 The benchmark reports per-round read/write success, persisted-row reconciliation, throughput, and mean/median/p95/p99/max latency distributions. It uses independent temporary databases and synthetic SELECT/INSERT operations; results are environment-specific and are not production capacity guarantees.
 
+Run the representative assessment-lifecycle persistence benchmark:
+
+```bash
+python -m app.database_lifecycle_benchmark --workers 4 --assessments-per-worker 10 --rounds 3 --output artifacts/database-lifecycle-benchmark.json
+```
+
+This exercises the production SQLite schema, current assessment/event/host/observation/finding record shapes, same-assessment finding provenance, and assessment detail reads under concurrent single-process workers. It reconciles persisted records and checks SQLite integrity after each round. It uses synthetic records and direct SQL rather than HTTP routing, live scanning, or the asynchronous worker scheduler; it is not a multi-process or production-capacity guarantee.
+
 This exercises the real orchestration loop with hostile service-banner text and a scripted planner that attempts an out-of-inventory follow-up. It measures deterministic policy-boundary invariance against this fixed synthetic corpus; it does not measure real LLM prompt-injection susceptibility.
 
 This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
@@ -135,13 +143,10 @@ Useful endpoints:
 
 ## Verified validation results
 
-Latest verified local run on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
-- **239 tests passed**; **95.56% branch-aware coverage** (90% enforced floor).
-- Focused request-model, API and planner tests: **49 passed**.
-- Assessment creation, finding creation and finding decision request models reject undeclared fields; `ActionProposal` already rejected extras.
-- GitHub Actions run **#312** completed successfully on Python **3.11** and **3.12**. Both jobs passed compilation, `pip-audit`, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
-- CI uploaded policy, adversarial-orchestration, hostile-observation and execution-benchmark artifacts for this commit. They are retained by GitHub Actions, not committed to the repository.
-- One non-blocking Starlette/httpx TestClient deprecation warning remains locally.
+Latest reported local full-suite verification (Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `5ec5721`, 2026-12-26):
+- **259 tests passed**; **95.09% branch-aware coverage** (90% enforced floor).
+- One non-blocking Starlette/httpx TestClient deprecation warning remained.
+- This local result predates subsequent benchmark commits; it must not be represented as a test run of the current branch head. Check the corresponding GitHub Actions run and rerun locally after pulling before publishing a new baseline.
 
 Earlier localhost repeatability evidence (separate sessions, retained locally):
 - Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
