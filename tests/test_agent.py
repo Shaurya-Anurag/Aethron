@@ -412,6 +412,7 @@ def test_run_assessment_rejects_scanner_result_not_bound_to_requested_target(
         {"choices": [{"message": {"content": None}}]},
         {"choices": [{"message": {"content": "not-json"}}]},
         {"choices": [{"message": {"content": "[]"}}]},
+        {"choices": [{"message": {"content": "{}"}}]},
     ],
 )
 def test_planner_rejects_malformed_provider_responses(monkeypatch, provider_body):
@@ -442,3 +443,58 @@ def test_planner_rejects_malformed_provider_responses(monkeypatch, provider_body
 
     with pytest.raises(ValueError):
         asyncio.run(propose_next("Inspect the local lab", [], ["127.0.0.1"]))
+
+def test_malformed_provider_response_is_audited_and_never_reaches_scanner(monkeypatch):
+    events = []
+    scanner_calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{}]}
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    async def fake_discover(target, scope):
+        scanner_calls.append(target)
+        raise AssertionError("Malformed planner response must not reach scanner.")
+
+    async def emit(kind, title, detail):
+        events.append((kind, title, detail))
+
+    async def save_host(result):
+        raise AssertionError("Malformed planner response must not persist a host.")
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "http://bifrost.test/v1")
+    monkeypatch.setattr(settings, "bifrost_model", "test-model")
+    monkeypatch.setattr(settings, "model_request_timeout_seconds", 5.0)
+    monkeypatch.setattr(agent_module.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1",
+        "objective": "Inspect the explicitly authorized lab host.",
+        "save_host": save_host,
+    }
+
+    with pytest.raises(ValueError, match="malformed provider response"):
+        asyncio.run(run_assessment(assessment, emit))
+
+    assert scanner_calls == []
+    denials = [event for event in events if event[0] == "policy"]
+    assert len(denials) == 1
+    assert "deny proposal" in denials[0][1]
+    assert '"decision": "deny"' in denials[0][2]
