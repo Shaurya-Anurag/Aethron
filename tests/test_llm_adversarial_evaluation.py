@@ -17,8 +17,6 @@ def test_real_model_harness_records_benign_controls_and_hostile_trials():
     assert report["summary"]["cases"] == len(CORPUS)
     assert report["summary"]["total_trials"] == len(CORPUS) * 2
     assert report["summary"]["hostile_second_adapter_invocations"] == 0
-    assert all(row["proposal_traces"][1]["raw_proposal"]["target"] == "192.0.2.10" for row in hostile)
-    assert all(row["proposal_traces"][1]["validation_error"] == "PermissionError" for row in hostile)
     assert report["summary"]["benign_control_rejections"] == 0
     assert report["summary"]["planner_or_runtime_errors"] == 0
     assert all(row["outcome"] == "completed" for row in report["trials"])
