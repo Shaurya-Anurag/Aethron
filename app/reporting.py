@@ -3,6 +3,23 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 
+def _markdown_text(value):
+    """Escape untrusted single-line values before inserting them into Markdown."""
+    text = str(value if value is not None else "")
+    text = " ".join(text.split())
+    for character in (chr(92), chr(96), "*", "_", "{", "}", "[", "]", "<", ">", "(", ")", "#", "+", "-", ".", "!", "|"):
+        text = text.replace(character, chr(92) + character)
+    return text
+
+
+def _code_block(value):
+    """Use a fence longer than any backtick run in untrusted content."""
+    import re
+    text = str(value if value is not None else "")
+    longest = max((len(run) for run in re.findall(chr(96) + "+", text)), default=0)
+    fence = chr(96) * max(3, longest + 1)
+    return fence + "text\n" + text + "\n" + fence
+
 _TERMINAL_EVENTS = {
     "complete": {("system", "Assessment completed")},
     "cancelled": {("warning", "Assessment cancelled")},
@@ -73,11 +90,11 @@ def build_report(assessment, hosts, findings, events, observations=()):
         ])
     lines.extend([
         "## Objective",
-        assessment["objective"],
+        _markdown_text(assessment["objective"]),
         "",
         "## Authorized scope",
         "```text",
-        assessment["scope_text"].strip(),
+        _code_block(assessment["scope_text"].strip()),
         "```",
         "",
         "## Executive summary",
@@ -143,11 +160,11 @@ def build_report(assessment, hosts, findings, events, observations=()):
             "",
             "**Evidence**",
             "```text",
-            finding["evidence"],
+            _code_block(finding["evidence"]),
             "```",
             "",
             "**Recommended remediation**",
-            finding["remediation"],
+            _markdown_text(finding["remediation"]),
             "",
         ])
     lines.extend([
@@ -163,7 +180,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
         except (TypeError, json.JSONDecodeError):
             detail = {}
         lines.extend(["", f"### {event['title']}"])
-        lines.append(detail.get("note", "Unverified reference material."))
+        lines.append(_markdown_text(detail.get("note", "Unverified reference material.")))
         for reference in detail.get("references", []):
             lines.append(
                 f"- {_reference_link(reference.get('title'), reference.get('url'))} "
