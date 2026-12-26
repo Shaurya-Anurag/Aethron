@@ -31,15 +31,24 @@ def _event(aid: str, kind: str, title: str, detail: str):
         )
 
 
-def _transition(aid: str, status: str, kind: str, title: str, detail: str):
-    """Commit an assessment state change and its audit event atomically."""
+def _transition(
+    aid: str, status: str, kind: str, title: str, detail: str,
+    expected_status: str | None = None,
+):
+    """Commit a state change and audit event atomically, optionally using compare-and-set."""
     with connect() as db:
-        cursor = db.execute(
-            "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-            (status, _now(), aid),
-        )
+        if expected_status is None:
+            cursor = db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
+                (status, _now(), aid),
+            )
+        else:
+            cursor = db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
+                (status, _now(), aid, expected_status),
+            )
         if cursor.rowcount != 1:
-            raise ValueError("Assessment state transition referenced an unknown assessment.")
+            raise ValueError("Assessment state changed or transition referenced an unknown assessment.")
         db.execute(
             "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
             (aid, _now(), kind, title, detail),
@@ -190,11 +199,13 @@ async def _run_worker(assessment: dict):
         _transition(
             aid, "cancelled", "warning", "Assessment cancelled",
             "Execution was cancelled by the operator.",
+            expected_status="running",
         )
         raise
     except Exception as exc:
         _transition(
             aid, "needs_attention", "warning", "Execution halted", str(exc)[:1000],
+            expected_status="running",
         )
     finally:
         _tasks.pop(aid, None)
