@@ -12,6 +12,7 @@ import os
 import platform
 import sqlite3
 import statistics
+import subprocess
 import tempfile
 import threading
 import time
@@ -21,6 +22,29 @@ from pathlib import Path
 
 from . import database
 from .config import settings
+
+
+def _commit_provenance():
+    """Prefer CI's immutable SHA, then the checked-out Git HEAD, then an explicit env fallback."""
+    ci_sha = os.environ.get("GITHUB_SHA")
+    if ci_sha:
+        return ci_sha, "GITHUB_SHA"
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parent.parent,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        commit = result.stdout.strip()
+        if commit:
+            return commit, "git_rev_parse_HEAD"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    fallback = os.environ.get("AETHRON_COMMIT", "not_supplied")
+    return fallback, "AETHRON_COMMIT" if fallback != "not_supplied" else "unavailable"
 
 
 def _percentile(values, percentile):
@@ -98,6 +122,7 @@ def run_benchmark(database_path, workers=4, operations_per_worker=25):
                 f"Persistence mismatch: {persisted} rows persisted for {succeeded} successful writes."
             )
 
+        commit, commit_source = _commit_provenance()
         return {
             "schema_version": 1,
             "benchmark": "aethron_sqlite_concurrent_writes",
@@ -106,7 +131,8 @@ def run_benchmark(database_path, workers=4, operations_per_worker=25):
                 "python": platform.python_version(),
                 "platform": platform.platform(),
                 "sqlite": sqlite3.sqlite_version,
-                "commit": os.environ.get("GITHUB_SHA") or os.environ.get("AETHRON_COMMIT", "not_supplied"),
+                "commit": commit,
+                "commit_source": commit_source,
             },
             "configuration": {
                 "workers": workers,
