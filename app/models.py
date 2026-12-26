@@ -21,7 +21,7 @@ class ActionProposal(BaseModel):
 
 
 class FindingCreate(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str = Field(min_length=3, max_length=160)
     severity: Literal["critical", "high", "medium", "low", "informational"]
@@ -33,7 +33,7 @@ class FindingCreate(BaseModel):
 
 
 class FindingDecision(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     decision: Literal["validated", "rejected"]
     note: str = Field(min_length=10, max_length=2000)
