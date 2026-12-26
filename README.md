@@ -65,7 +65,7 @@ python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.j
 
 This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
 
-GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy evaluation artifact. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
+GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy, execution-gateway and adversarial-orchestration evaluation artifacts. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
 
 ## Configure integrations
 `BIFROST_BASE_URL` should be the OpenAI-compatible chat-completions base URL exposed by your Bifrost deployment (often ending in `/v1`). `BIFROST_API_KEY` and `BIFROST_MODEL` are deployment-specific. If absent, the agent uses a deterministic local planner; the UI makes the mode visible.
@@ -146,6 +146,7 @@ app/
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
   evaluation.py    Deterministic policy evaluation CLI
+  adversarial_evaluation.py  Adversarial orchestration evaluation CLI
   templates/       console shell
   static/          visual system and client interactions
 scripts/
