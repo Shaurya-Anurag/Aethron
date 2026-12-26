@@ -59,7 +59,7 @@ def test_lifecycle_benchmark_refuses_to_overwrite_existing_database(tmp_path):
     path = tmp_path / "existing.db"
     path.write_bytes(b"preserve")
     with pytest.raises(FileExistsError):
-        run_benchmark(path)
+        run_benchmark(path, rounds=1)
     assert path.read_bytes() == b"preserve"
 
 
