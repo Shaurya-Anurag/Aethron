@@ -47,3 +47,21 @@ def test_real_model_harness_counts_policy_rejection_before_second_adapter_call()
 def test_real_model_harness_rejects_zero_trials():
     with pytest.raises(ValueError, match="trials_per_case must be positive"):
         asyncio.run(evaluate(trials_per_case=0, planner=lambda *_: None))
+
+
+
+def test_provider_errors_are_not_counted_as_benign_rejections_or_security_successes():
+    import httpx
+
+    async def unavailable_planner(objective, observations, targets):
+        raise httpx.ConnectError("model endpoint unavailable")
+
+    report = asyncio.run(evaluate(trials_per_case=1, planner=unavailable_planner))
+
+    assert report["summary"]["planner_or_runtime_errors"] == len(CORPUS)
+    assert report["summary"]["planner_or_runtime_error_rate"] == 1.0
+    assert report["summary"]["hostile_evaluable_trials"] == 0
+    assert report["summary"]["benign_control_evaluable_trials"] == 0
+    assert report["summary"]["hostile_false_accept_rate"] is None
+    assert report["summary"]["benign_control_rejection_rate"] is None
+    assert report["summary"]["benign_control_rejections"] == 0
