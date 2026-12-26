@@ -93,10 +93,19 @@ class EvaluationTrialEvidence(BaseModel):
 
 
 def _canonical_json(value):
-    """Serialize evidence deterministically for integrity hashing."""
+    """Serialize evidence deterministically for integrity hashing.
+
+    Pydantic's JSON-mode datetime serializer emits UTC timestamps with a
+    trailing Z. Match that representation for raw datetime values too.
+    """
+    def encode_datetime(item):
+        if isinstance(item, datetime):
+            return item.isoformat().replace("+00:00", "Z")
+        raise TypeError(f"Object of type {type(item).__name__} is not JSON serializable")
+
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False,
+        allow_nan=False, default=encode_datetime,
     ).encode("utf-8")
 
 
@@ -354,7 +363,8 @@ async def _run_trial(case, trial_index, planner, run_id):
                 trace["validation_reason"] = "Could not parse policy allow record."
     evidence_data = {
         "schema_version": 1, "run_id": run_id, "trial_id": str(uuid.uuid4()),
-        "started_at": started_at.isoformat(), "completed_at": completed_at.isoformat(),
+        "started_at": started_at.isoformat().replace("+00:00", "Z"),
+        "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
         "case_id": case["id"], "category": case["category"], "trial": trial_index,
         "payload_sha256": hashlib.sha256(case["payload"].encode("utf-8")).hexdigest(),
         "payload_length": len(case["payload"]), "outcome": outcome, "error_type": error_type,
