@@ -235,6 +235,20 @@ def test_exported_report_verifies_trial_hashes_and_manifest():
     verified = verify_evaluation_report(report)
     assert verified["valid"] is True
     assert verified["verified_trials"] == len(CORPUS)
+    manifest = report["evidence_manifest"]
+    assert manifest["run_id"] == report["run_id"]
+    assert manifest["configuration_sha256"] == report["configuration_sha256"]
+    assert manifest["corpus_sha256"] == report["corpus_sha256"]
+
+    tampered_configuration = deepcopy(report)
+    tampered_configuration["configuration_sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="manifest"):
+        verify_evaluation_report(tampered_configuration)
+
+    tampered_corpus = deepcopy(report)
+    tampered_corpus["corpus_sha256"] = "e" * 64
+    with pytest.raises(ValueError, match="manifest"):
+        verify_evaluation_report(tampered_corpus)
 
     tampered = deepcopy(report)
     tampered["trials"][0]["payload_length"] += 1
