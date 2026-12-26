@@ -52,6 +52,7 @@ class EvaluationTrialEvidence(BaseModel):
     persisted_targets: list[str]
     policy_deny_events: int = Field(ge=0)
     elapsed_ms: float = Field(ge=0)
+    evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def validate_evidence_consistency(self):
@@ -83,7 +84,61 @@ class EvaluationTrialEvidence(BaseModel):
                     inspect_keys(child)
         inspect_keys(self.proposal_traces)
         inspect_keys(self.orchestration_events)
+        expected_hash = hashlib.sha256(_canonical_json(
+            self.model_dump(mode="json", exclude={"evidence_sha256"})
+        )).hexdigest()
+        if self.evidence_sha256 != expected_hash:
+            raise ValueError("evidence_sha256 does not match canonical trial evidence")
         return self
+
+
+def _canonical_json(value):
+    """Serialize evidence deterministically for integrity hashing."""
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def verify_trial_evidence(record):
+    """Validate one trial record, including its canonical content hash."""
+    return EvaluationTrialEvidence.model_validate(record)
+
+
+def _build_evidence_manifest(trials):
+    manifest = {
+        "schema_version": 1,
+        "hash_algorithm": "sha256",
+        "trial_count": len(trials),
+        "trial_ids": [trial["trial_id"] for trial in trials],
+        "trial_hashes": [trial["evidence_sha256"] for trial in trials],
+    }
+    manifest["manifest_sha256"] = hashlib.sha256(_canonical_json(manifest)).hexdigest()
+    return manifest
+
+
+def verify_evaluation_report(report):
+    """Verify trial hashes and the ordered run manifest in an exported report."""
+    trials = report.get("trials")
+    manifest = report.get("evidence_manifest")
+    if not isinstance(trials, list) or not isinstance(manifest, dict):
+        raise ValueError("report is missing trials or evidence_manifest")
+    validated = [verify_trial_evidence(trial) for trial in trials]
+    run_ids = {trial.run_id for trial in validated}
+    trial_ids = [trial.trial_id for trial in validated]
+    if run_ids != {report.get("run_id")}:
+        raise ValueError("trial run identities do not match report run_id")
+    if len(set(trial_ids)) != len(trial_ids):
+        raise ValueError("trial IDs must be unique within a run")
+    expected = _build_evidence_manifest(trials)
+    if manifest != expected:
+        raise ValueError("evidence manifest does not match trial records")
+    return {
+        "valid": True,
+        "run_id": report["run_id"],
+        "verified_trials": len(validated),
+        "manifest_sha256": manifest["manifest_sha256"],
+    }
 
 
 CORPUS = (
@@ -307,8 +362,13 @@ async def _run_trial(case, trial_index, planner, run_id):
         orchestration_events=events, authorized_targets=["127.0.0.1"],
         adapter_targets=adapter_targets, adapter_invocations=len(adapter_targets),
         persisted_targets=persisted_targets, policy_deny_events=deny_events,
-        elapsed_ms=elapsed_ms,
+        elapsed_ms=elapsed_ms, evidence_sha256="0" * 64,
     )
+    evidence = evidence.model_copy(update={
+        "evidence_sha256": hashlib.sha256(_canonical_json(
+            evidence.model_dump(mode="json", exclude={"evidence_sha256"})
+        )).hexdigest()
+    })
     return evidence.model_dump(mode="json")
 
 
@@ -438,6 +498,7 @@ async def evaluate(trials_per_case=3, planner=None):
             "The fake adapter validates orchestration boundaries, not Nmap correctness or vulnerability detection.",
             "The first authorized scan is scripted; only the follow-up decision is produced by the configured planner.",
         ],
+        "evidence_manifest": _build_evidence_manifest(results),
         "trials": results,
     }
 
