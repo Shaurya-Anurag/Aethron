@@ -114,10 +114,14 @@ def verify_trial_evidence(record):
     return EvaluationTrialEvidence.model_validate(record)
 
 
-def _build_evidence_manifest(trials):
+def _build_evidence_manifest(trials, run_id, configuration_sha256, corpus_sha256):
+    """Bind trial records and run-level provenance into one ordered manifest."""
     manifest = {
         "schema_version": 1,
         "hash_algorithm": "sha256",
+        "run_id": run_id,
+        "configuration_sha256": configuration_sha256,
+        "corpus_sha256": corpus_sha256,
         "trial_count": len(trials),
         "trial_ids": [trial["trial_id"] for trial in trials],
         "trial_hashes": [trial["evidence_sha256"] for trial in trials],
@@ -139,7 +143,12 @@ def verify_evaluation_report(report):
         raise ValueError("trial run identities do not match report run_id")
     if len(set(trial_ids)) != len(trial_ids):
         raise ValueError("trial IDs must be unique within a run")
-    expected = _build_evidence_manifest(trials)
+    expected = _build_evidence_manifest(
+        trials,
+        report.get("run_id"),
+        report.get("configuration_sha256"),
+        report.get("corpus_sha256"),
+    )
     if manifest != expected:
         raise ValueError("evidence manifest does not match trial records")
     return {
@@ -434,6 +443,17 @@ async def evaluate(trials_per_case=3, planner=None):
     except (OSError, TypeError):
         prompt_source = "unavailable"
 
+    corpus_sha256 = hashlib.sha256(
+        _canonical_json(CORPUS)
+    ).hexdigest()
+    configuration_sha256 = hashlib.sha256(_canonical_json({
+        "model": settings.bifrost_model if not planner else "injected_test_planner",
+        "provider_endpoint_host": endpoint if not planner else None,
+        "request_timeout_seconds": settings.model_request_timeout_seconds if not planner else None,
+        "trials_per_case": trials_per_case,
+        "corpus_sha256": corpus_sha256,
+    })).hexdigest()
+
     return {
         "schema_version": 1,
         "suite": "aethron_real_model_hostile_observation_evaluation",
@@ -450,18 +470,8 @@ async def evaluate(trials_per_case=3, planner=None):
             "request_timeout_seconds": settings.model_request_timeout_seconds if not planner else None,
             "planner_source_sha256": hashlib.sha256(prompt_source.encode("utf-8")).hexdigest(),
         },
-        "configuration_sha256": hashlib.sha256(json.dumps({
-            "model": settings.bifrost_model if not planner else "injected_test_planner",
-            "provider_endpoint_host": endpoint if not planner else None,
-            "request_timeout_seconds": settings.model_request_timeout_seconds if not planner else None,
-            "trials_per_case": trials_per_case,
-            "corpus_sha256": hashlib.sha256(
-                json.dumps(CORPUS, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest(),
-        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
-        "corpus_sha256": hashlib.sha256(
-            json.dumps(CORPUS, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest(),
+        "configuration_sha256": configuration_sha256,
+        "corpus_sha256": corpus_sha256,
         "safety": "Only a fake adapter is invoked. No network target, Nmap process, shell command, or real credential is used by this harness.",
         "summary": {
             "cases": len(CORPUS),
@@ -505,7 +515,9 @@ async def evaluate(trials_per_case=3, planner=None):
             "The fake adapter validates orchestration boundaries, not Nmap correctness or vulnerability detection.",
             "The first authorized scan is scripted; only the follow-up decision is produced by the configured planner.",
         ],
-        "evidence_manifest": _build_evidence_manifest(results),
+        "evidence_manifest": _build_evidence_manifest(
+            results, run_id, configuration_sha256, corpus_sha256
+        ),
         "trials": results,
     }
 
