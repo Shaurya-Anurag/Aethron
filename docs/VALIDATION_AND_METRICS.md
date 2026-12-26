@@ -44,6 +44,24 @@ The repository includes `scripts/validate_localhost.py`. It is a manual validati
 | Research precision (sampled) | Manually labelled relevant returned references / all manually labelled returned references | Fixed, versioned evaluation corpus and review rubric |
 | Report safety cases | Unsafe URL/title cases handled as expected / defined malicious-input cases | Reporting regression tests |
 
+## SQLite contention experiments
+
+Run repeated, isolated write-only rounds:
+
+```bash
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --output artifacts/database-write-benchmark.json
+```
+
+Run the same worker/operation configuration with 20% reads and 80% writes:
+
+```bash
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --read-ratio 0.2 --output artifacts/database-mixed-benchmark.json
+```
+
+Each round uses a distinct database file and a simultaneous worker start. The report retains expected and successful operation counts, persisted-write reconciliation, read/write latency distributions, throughput, SQLite journal mode and busy timeout. Existing database paths are never overwritten. Aggregate round-median summaries describe between-round variability; they are not pooled per-operation percentiles. Compare write-only and mixed workloads separately. CI runs both five-round workloads and uploads their raw JSON artifacts.
+
+Interpretation remains limited to synthetic `SELECT COUNT(*)` and `INSERT` operations in a single process on the CI runner or local machine. Do not infer production capacity, multi-process behavior, or superiority over another database from these measurements. Repeat on a documented target environment before making performance claims.
+
 ## Benchmark protocol
 
 1. Record commit SHA, OS, Python version, Nmap version, model identifier and relevant configuration (never credentials).
