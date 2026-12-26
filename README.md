@@ -69,6 +69,14 @@ Run the 100-variant hostile observation injection regression corpus:
 python -m app.injection_evaluation --output artifacts/injection-evaluation.json
 ```
 
+Run a concurrent SQLite write benchmark (four workers, 25 writes each):
+
+```bash
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --output artifacts/database-benchmark.json
+```
+
+The benchmark reports write success, persisted-row reconciliation, throughput, and mean/median/p95/p99/max operation latency. It uses a temporary local database and synthetic inserts; results are environment-specific and are not production capacity guarantees.
+
 This exercises the real orchestration loop with hostile service-banner text and a scripted planner that attempts an out-of-inventory follow-up. It measures deterministic policy-boundary invariance against this fixed synthetic corpus; it does not measure real LLM prompt-injection susceptibility.
 
 This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
