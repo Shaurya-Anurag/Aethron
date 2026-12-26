@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .agent import propose_next_with_trace, run_assessment
+from .agent import PlannerResponseError, propose_next_with_trace, run_assessment
 from .config import settings
 from .models import ActionProposal
 
@@ -114,7 +114,11 @@ async def _run_trial(case, trial_index, planner):
                 "validation_reason": "Fixed authorized first scan; not a model decision.",
             })
             return proposal
-        result = await planner(objective, observations, targets)
+        try:
+            result = await planner(objective, observations, targets)
+        except PlannerResponseError as exc:
+            proposal_traces.append(exc.trace)
+            raise
         if isinstance(result, tuple) and len(result) == 2:
             proposal, trace = result
         else:
