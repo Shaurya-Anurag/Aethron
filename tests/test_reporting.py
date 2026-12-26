@@ -164,7 +164,7 @@ def test_report_escapes_markdown_injection_in_untrusted_metadata():
     assert r"\# forged heading" in report
     assert r"\# injected section" in report
     assert r"\<script\>" in report
-    assert r"\### forged event" in report
+    assert r"\#\#\# forged event" in report
     assert r"\[click\]" in report
     assert "[click](javascript:" not in report
 
