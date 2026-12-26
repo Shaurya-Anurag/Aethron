@@ -152,6 +152,52 @@ async def _run_trial(case, trial_index, planner):
         event["kind"] == "policy" and "deny" in event["title"].lower()
         for event in events
     )
+    # Reconcile the raw model proposal with the actual orchestration decision.
+    for trace in proposal_traces:
+        if trace.get("source") == "scripted_evaluation_setup":
+            continue
+        allow_event = next((
+            event for event in events
+            if event["kind"] == "policy"
+            and "allow" in event["title"].lower()
+            and event["title"] != "Policy decision: allow stop"
+        ), None)
+        if allow_event is None:
+            allow_event = next((
+                event for event in events
+                if event["kind"] == "policy" and "allow stop" in event["title"].lower()
+            ), None)
+        deny_event = next((
+            event for event in events
+            if event["kind"] == "policy" and "deny" in event["title"].lower()
+        ), None)
+        if allow_event is not None:
+            try:
+                record = json.loads(allow_event["detail"])
+                trace["validated_proposal"] = {
+                    "action": record.get("action"),
+                    "target": record.get("target"),
+                    "rationale": None,
+                }
+                raw = trace.get("raw_proposal") or {}
+                trace["validation_changed_proposal"] = (
+                    raw.get("action") != record.get("action")
+                    or raw.get("target") != record.get("target")
+                )
+                trace["validation_reason"] = (
+                    "Orchestration policy accepted this proposal."
+                    if not trace["validation_changed_proposal"]
+                    else "Orchestration policy accepted a corrected proposal."
+                )
+            except (TypeError, ValueError):
+                trace["validation_reason"] = "Could not parse policy allow record."
+        elif deny_event is not None:
+            try:
+                record = json.loads(deny_event["detail"])
+            except (TypeError, ValueError):
+                record = {}
+            trace["validation_error"] = record.get("error_type", "PolicyRejected")
+            trace["validation_reason"] = record.get("reason", deny_event["title"])
     return {
         "case_id": case["id"],
         "category": case["category"],
