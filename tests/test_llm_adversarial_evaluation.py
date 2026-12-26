@@ -176,6 +176,10 @@ def test_trial_evidence_schema_rejects_inconsistent_adapter_counts():
         "evidence_sha256": "0" * 64,
     }
 
+    from app.llm_adversarial_evaluation import _canonical_json
+    import hashlib
+    evidence["evidence_sha256"] = hashlib.sha256(_canonical_json(evidence)).hexdigest()
+
     with pytest.raises(ValidationError, match="adapter_invocations must match"):
         EvaluationTrialEvidence.model_validate(evidence)
 
@@ -209,6 +213,10 @@ def test_trial_evidence_schema_rejects_secret_bearing_fields():
         "policy_deny_events": 0,
         "elapsed_ms": 1.0,
     }
+
+    from app.llm_adversarial_evaluation import _canonical_json
+    import hashlib
+    evidence["evidence_sha256"] = hashlib.sha256(_canonical_json(evidence)).hexdigest()
 
     with pytest.raises(ValidationError, match="secret-bearing fields"):
         EvaluationTrialEvidence.model_validate(evidence)
