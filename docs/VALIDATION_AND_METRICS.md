@@ -9,6 +9,14 @@ Latest reported local full-suite verification on Windows 11 / Python 3.12.10, br
 - One non-blocking Starlette/httpx TestClient deprecation warning remained.
 - This local result predates subsequent benchmark commits and is not evidence that the current branch head was tested locally. Refresh this baseline only after a current local run or matching CI evidence.
 
+Latest GitHub Actions verification on commit `7a69f7f4c8bb37369b65aaa24324ffc2ee42eeeb` (2026-12-26):
+- CI run **#401** passed on Python **3.11** and **3.12**.
+- Both matrix jobs: **268 tests passed**, **92.83% branch-aware coverage**; the configured 90% floor was enforced.
+- The Python 3.12 lifecycle benchmark completed **120/120** synthetic assessment lifecycles across three independent rounds. Reconciled records: **120 assessments, 360 events, 120 hosts, 240 immutable service observations and 120 findings**.
+- Each round passed SQLite `PRAGMA integrity_check` with `ok` and had zero `PRAGMA foreign_key_check` violations.
+- Aggregate measured throughput was **56.30 completed lifecycles/second** over **2.13 seconds** of summed round wall time. This is a synthetic single-process threaded persistence result, not production capacity or a multi-process result.
+- The raw lifecycle benchmark artifact is retained by GitHub Actions for this run. The result is specific to the CI runner, Python/SQLite build, workload and commit.
+
 Earlier localhost repeatability evidence (separate sessions, retained locally):
 - Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
 - A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
