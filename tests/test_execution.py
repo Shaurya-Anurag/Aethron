@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from app.config import settings
 from app.database import connect, init_db, rows
 from app.execution import _run_worker
@@ -245,3 +247,367 @@ def test_worker_persists_research_provenance_in_assessment_event(tmp_path, monke
         assert reference["source_category"] == "known_security_database_location"
         assert reference["exact_version_in_returned_excerpt"] is False
         assert reference["verification_status"] == "unverified_reference"
+
+
+def test_persistence_boundary_rejects_out_of_scope_scanner_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "out-of-scope-result.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "out-of-scope-result-1", "name": "Result boundary",
+        "objective": "Reject a forged scanner address",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "live",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def forged_result(assessment_arg, emit):
+        await assessment_arg["save_host"]({
+            "address": "192.0.2.55", "state": "up", "ports": [
+                {"port": 443, "protocol": "tcp", "state": "open", "service": "https"}
+            ],
+        })
+
+    monkeypatch.setattr("app.execution.run_assessment", forged_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"] == "needs_attention"
+    warning = rows("SELECT detail FROM events WHERE assessment_id=? AND kind='warning'", (assessment["id"],))
+    assert len(warning) == 1
+    assert "outside the authorized scope" in warning[0]["detail"]
+
+
+def test_persistence_boundary_rejects_malformed_service_records_atomically(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "malformed-result.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "malformed-result-1", "name": "Malformed result",
+        "objective": "Reject malformed service data",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "live",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def malformed_result(assessment_arg, emit):
+        await assessment_arg["save_host"]({
+            "address": "127.0.0.1", "state": "up", "ports": [
+                {"port": True, "protocol": "tcp", "state": "open", "service": "https"}
+            ],
+        })
+
+    monkeypatch.setattr("app.execution.run_assessment", malformed_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"] == "needs_attention"
+
+
+
+def test_terminal_state_and_event_are_committed_atomically(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "atomic-transition.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "atomic-transition-1", "name": "Atomic transition",
+        "objective": "Keep terminal state and event consistent",
+        "scope_text": "192.168.56.10", "mode": "demo",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "demo",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+        db.execute(
+            """CREATE TRIGGER reject_completion_event BEFORE INSERT ON events
+               WHEN NEW.title='Assessment completed'
+               BEGIN SELECT RAISE(ABORT, 'injected audit write failure'); END"""
+        )
+
+    asyncio.run(_run_worker(assessment))
+
+    status = rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],))[0]["status"]
+    assert status == "needs_attention"
+    events = rows(
+        "SELECT title,kind FROM events WHERE assessment_id=? ORDER BY id",
+        (assessment["id"],),
+    )
+    titles = [event["title"] for event in events]
+    assert "Assessment completed" not in titles
+    assert titles[-1] == "Execution halted"
+    assert events[-1]["kind"] == "warning"
+
+
+def test_recovery_records_one_interruption_event_per_assessment(tmp_path, monkeypatch):
+    from app.execution import recover_interrupted_assessments
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "recovery-events.db"))
+    init_db()
+    with connect() as db:
+        for aid in ("interrupted-a", "interrupted-b"):
+            db.execute(
+                "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+                (aid, "Interrupted", "Recovery event", "127.0.0.1", "running", "live",
+                 "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+            )
+
+    assert recover_interrupted_assessments() == 2
+    assert recover_interrupted_assessments() == 0
+    statuses = rows("SELECT status FROM assessments ORDER BY id")
+    events = rows(
+        "SELECT assessment_id,title,kind FROM events ORDER BY assessment_id"
+    )
+    assert statuses == [{"status": "needs_attention"}, {"status": "needs_attention"}]
+    assert events == [
+        {"assessment_id": "interrupted-a", "title": "Assessment interrupted", "kind": "warning"},
+        {"assessment_id": "interrupted-b", "title": "Assessment interrupted", "kind": "warning"},
+    ]
+
+
+def test_persistence_boundary_rejects_invalid_scanner_payload_shapes(tmp_path, monkeypatch):
+    import pytest
+
+    invalid_payloads = [
+        (None, "Scanner result must be an object."),
+        ({"address": "", "state": "up", "ports": []},
+         "address is missing or outside"),
+        ({"address": "127.0.0.1", "state": "compromised", "ports": []},
+         "unsupported host state"),
+        ({"address": "127.0.0.1", "state": "up", "ports": {}},
+         "invalid service list"),
+        ({"address": "127.0.0.1", "state": "up", "ports": [None]},
+         "malformed service record"),
+        ({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 80, "protocol": "icmp", "state": "open", "service": "http"}
+        ]}, "unsupported transport protocol"),
+        ({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 80, "protocol": "tcp", "state": "closed", "service": "http"}
+        ]}, "Only open service observations"),
+        ({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 80, "protocol": "tcp", "state": "open", "service": "http"},
+            {"port": 80, "protocol": "tcp", "state": "open", "service": "http-alt"},
+        ]}, "duplicate service record"),
+        ({"address": "127.0.0.1", "state": "up", "ports": [
+            {"port": 80, "protocol": "tcp", "state": "open", "service": "x" * 257}
+        ]}, "invalid service metadata"),
+    ]
+
+    for index, (payload, expected_error) in enumerate(invalid_payloads):
+        monkeypatch.setattr(settings, "database_path", str(tmp_path / f"invalid-{index}.db"))
+        monkeypatch.setattr(settings, "tavily_api_key", "")
+        init_db()
+        assessment = {
+            "id": f"invalid-payload-{index}", "name": "Invalid scanner payload",
+            "objective": "Exercise persistence validation", "scope_text": "127.0.0.1",
+            "mode": "live",
+        }
+        with connect() as db:
+            db.execute(
+                "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+                (assessment["id"], assessment["name"], assessment["objective"],
+                 assessment["scope_text"], "running", "live",
+                 "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+            )
+
+        async def invalid_result(assessment_arg, emit, result=payload):
+            await assessment_arg["save_host"](result)
+
+        monkeypatch.setattr("app.execution.run_assessment", invalid_result)
+        asyncio.run(_run_worker(assessment))
+
+        assert rows("SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)) == []
+        assert rows(
+            "SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)
+        ) == []
+        status = rows(
+            "SELECT status FROM assessments WHERE id=?", (assessment["id"],)
+        )[0]["status"]
+        assert status == "needs_attention"
+        warning = rows(
+            "SELECT detail FROM events WHERE assessment_id=? AND title='Execution halted'",
+            (assessment["id"],),
+        )
+        assert len(warning) == 1
+        assert expected_error in warning[0]["detail"]
+
+
+def test_persistence_boundary_normalizes_authorized_address_and_accepts_empty_inventory(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "normalized-empty.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "normalized-empty-1", "name": "Normalized result",
+        "objective": "Accept an authorized empty inventory",
+        "scope_text": "127.0.0.1", "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (assessment["id"], assessment["name"], assessment["objective"],
+             assessment["scope_text"], "running", "live",
+             "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+        )
+
+    async def valid_result(assessment_arg, emit):
+        await assessment_arg["save_host"]({
+            "address": " 127.0.0.1 ", "state": "unknown", "ports": [],
+        })
+
+    monkeypatch.setattr("app.execution.run_assessment", valid_result)
+    asyncio.run(_run_worker(assessment))
+
+    host = rows("SELECT address,state,ports_json FROM hosts WHERE assessment_id=?", (assessment["id"],))
+    assert host == [{"address": "127.0.0.1", "state": "unknown", "ports_json": "[]"}]
+    assert rows("SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)) == []
+    assert rows("SELECT status FROM assessments WHERE id=?", (assessment["id"],)) == [
+        {"status": "complete"}
+    ]
+
+
+def test_transition_rejects_unknown_assessment_without_creating_event(tmp_path, monkeypatch):
+    import pytest
+    from app.execution import _transition
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "unknown-transition.db"))
+    init_db()
+    with pytest.raises(ValueError, match="unknown assessment"):
+        _transition(
+            "missing-assessment", "complete", "system",
+            "Assessment completed", "Should not be persisted.",
+        )
+    assert rows("SELECT * FROM events") == []
+
+
+
+def test_worker_rejects_unknown_mode_without_invoking_live_scanner(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "unknown-mode.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "unknown-mode-1",
+        "name": "Unknown mode",
+        "objective": "Fail closed on unsupported execution modes",
+        "scope_text": "127.0.0.1",
+        "mode": "unexpected",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (
+                assessment["id"], assessment["name"], assessment["objective"],
+                assessment["scope_text"], "running", assessment["mode"],
+                "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00",
+            ),
+        )
+
+    scanner_calls = []
+
+    async def should_not_scan(*args, **kwargs):
+        scanner_calls.append((args, kwargs))
+
+    monkeypatch.setattr("app.execution.run_assessment", should_not_scan)
+    asyncio.run(_run_worker(assessment))
+
+    assert scanner_calls == []
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?", (assessment["id"],)
+    ) == [{"status": "needs_attention"}]
+    warning = rows(
+        "SELECT detail FROM events WHERE assessment_id=? AND title='Execution halted'",
+        (assessment["id"],),
+    )
+    assert len(warning) == 1
+    assert "mode must be explicitly set" in warning[0]["detail"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_error"),
+    [
+        (
+            {
+                "address": "127.0.0.1",
+                "state": "up",
+                "ports": [],
+                "untrusted_metadata": {"large": "x" * 10000},
+            },
+            "unexpected fields",
+        ),
+        (
+            {
+                "address": "127.0.0.1",
+                "state": "up",
+                "ports": [{
+                    "port": 443,
+                    "protocol": "tcp",
+                    "state": "open",
+                    "service": "https",
+                    "untrusted_metadata": {"large": "x" * 10000},
+                }],
+            },
+            "unexpected service fields",
+        ),
+    ],
+)
+def test_persistence_boundary_rejects_unexpected_scanner_fields_atomically(
+    tmp_path, monkeypatch, payload, expected_error
+):
+    import pytest
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "unexpected-fields.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    assessment = {
+        "id": "unexpected-fields-1",
+        "name": "Unexpected scanner fields",
+        "objective": "Reject unbounded adapter metadata",
+        "scope_text": "127.0.0.1",
+        "mode": "live",
+    }
+    with connect() as db:
+        db.execute(
+            "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+            (
+                assessment["id"], assessment["name"], assessment["objective"],
+                assessment["scope_text"], "running", "live",
+                "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00",
+            ),
+        )
+
+    async def untrusted_result(assessment_arg, emit):
+        await assessment_arg["save_host"](payload)
+
+    monkeypatch.setattr("app.execution.run_assessment", untrusted_result)
+    asyncio.run(_run_worker(assessment))
+
+    assert rows(
+        "SELECT * FROM hosts WHERE assessment_id=?", (assessment["id"],)
+    ) == []
+    assert rows(
+        "SELECT * FROM service_observations WHERE assessment_id=?", (assessment["id"],)
+    ) == []
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?", (assessment["id"],)
+    ) == [{"status": "needs_attention"}]
+    warning = rows(
+        "SELECT detail FROM events WHERE assessment_id=? AND title='Execution halted'",
+        (assessment["id"],),
+    )
+    assert len(warning) == 1
+    assert expected_error in warning[0]["detail"]

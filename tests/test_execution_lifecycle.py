@@ -113,7 +113,11 @@ def test_worker_deduplicates_identical_research_keys(tmp_path, monkeypatch):
 
     monkeypatch.setattr("app.execution.run_assessment", repeated_inventory)
     monkeypatch.setattr("app.execution.remediation_research", fake_research)
-    asyncio.run(_run_worker({"id": "research-dedup-1", "mode": "live"}))
+    asyncio.run(_run_worker({
+        "id": "research-dedup-1",
+        "mode": "live",
+        "scope_text": "127.0.0.1",
+    }))
 
     assert calls == [("http", "ExampleServer", "1.0")]
     research_events = rows(
@@ -161,3 +165,97 @@ def test_recovery_returns_zero_when_no_runs_are_interrupted(tmp_path, monkeypatc
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "no-recovery.db"))
     init_db()
     assert recover_interrupted_assessments() == 0
+
+
+def test_compare_and_set_transition_rejects_stale_state_without_audit_event(tmp_path, monkeypatch):
+    from app.execution import _transition
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "stale-transition.db"))
+    init_db()
+    _insert_assessment("stale-transition-1")
+
+    with connect() as db:
+        db.execute(
+            "UPDATE assessments SET status='cancelled' WHERE id=?",
+            ("stale-transition-1",),
+        )
+
+    with pytest.raises(ValueError, match="state changed"):
+        _transition(
+            "stale-transition-1",
+            "complete",
+            "system",
+            "Assessment completed",
+            "A stale worker must not overwrite cancellation.",
+            expected_status="running",
+        )
+
+    status = rows(
+        "SELECT status FROM assessments WHERE id=?",
+        ("stale-transition-1",),
+    )[0]["status"]
+    events = rows(
+        "SELECT * FROM events WHERE assessment_id=?",
+        ("stale-transition-1",),
+    )
+    assert status == "cancelled"
+    assert events == []
+
+
+
+def test_worker_failure_does_not_raise_when_terminal_state_already_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "stale-worker-failure.db"))
+    monkeypatch.setattr(settings, "tavily_api_key", "")
+    init_db()
+    _insert_assessment("stale-worker-failure-1")
+
+    async def fail_after_external_completion(*args, **kwargs):
+        with connect() as db:
+            db.execute(
+                "UPDATE assessments SET status='complete' WHERE id=?",
+                ("stale-worker-failure-1",),
+            )
+        raise RuntimeError("late worker failure after terminal completion")
+
+    monkeypatch.setattr("app.execution.run_assessment", fail_after_external_completion)
+    asyncio.run(_run_worker({"id": "stale-worker-failure-1", "mode": "live"}))
+
+    status = rows(
+        "SELECT status FROM assessments WHERE id='stale-worker-failure-1'"
+    )[0]["status"]
+    assert status == "complete"
+    assert rows(
+        "SELECT * FROM events WHERE assessment_id=? AND title='Execution halted'",
+        ("stale-worker-failure-1",),
+    ) == []
+
+
+
+def test_recovery_does_not_emit_event_when_compare_and_set_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "recovery-stale-state.db"))
+    init_db()
+    _insert_assessment("recovery-stale-state-1")
+
+    with connect() as db:
+        db.execute(
+            """
+            CREATE TRIGGER preserve_running_assessment
+            BEFORE UPDATE OF status ON assessments
+            WHEN OLD.id = 'recovery-stale-state-1'
+                 AND OLD.status = 'running'
+                 AND NEW.status = 'needs_attention'
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END;
+            """
+        )
+
+    assert recover_interrupted_assessments() == 0
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?",
+        ("recovery-stale-state-1",),
+    )[0]["status"] == "running"
+    assert rows(
+        "SELECT * FROM events WHERE assessment_id=?",
+        ("recovery-stale-state-1",),
+    ) == []

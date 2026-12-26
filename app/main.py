@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sqlite3
 import uuid
@@ -15,7 +16,7 @@ from .database import init_db, connect, rows, one
 from .models import AssessmentCreate, FindingCreate, FindingDecision
 from .scope import parse_scope
 from .reporting import build_report
-from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments
+from .execution import start_assessment, cancel_assessment, recover_interrupted_assessments, _transition
 
 BASE = Path(__file__).parent
 @asynccontextmanager
@@ -28,6 +29,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="AETHRON", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
+# Make the dashboard HTML escaping policy explicit for every template, including
+# templates added later. Untrusted assessment, finding, and event data must stay text.
+templates.env.autoescape = True
 templates.env.filters["from_json"] = json.loads
 
 
@@ -107,15 +111,22 @@ async def run(aid: str):
         raise HTTPException(409, "Assessment is already running.")
     if assessment["status"] == "complete":
         raise HTTPException(409, "Assessment is already complete. Create a new assessment to run it again.")
-    with connect() as db:
-        db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", ("running", now(), aid))
-    event(aid, "system", "Execution queued", "Assessment worker accepted the run.")
+    try:
+        _transition(
+            aid, "running", "system", "Execution queued",
+            "Assessment worker accepted the run.",
+            expected_status=assessment["status"],
+        )
+    except ValueError:
+        raise HTTPException(409, "Assessment state changed; reload before starting a run.")
     try:
         start_assessment(assessment)
     except RuntimeError as exc:
-        with connect() as db:
-            db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", ("needs_attention", now(), aid))
-        event(aid, "warning", "Execution queue rejected", str(exc)[:500])
+        _transition(
+            aid, "needs_attention", "warning", "Execution queue rejected",
+            str(exc)[:500],
+            expected_status="running",
+        )
         raise HTTPException(409, str(exc))
     return {"status": "running", "id": aid}
 
@@ -127,6 +138,15 @@ async def cancel(aid: str):
         raise HTTPException(404, "Assessment not found.")
     if assessment["status"] != "running" or not cancel_assessment(aid):
         raise HTTPException(409, "No cancellable run is active for this assessment.")
+
+    # Yield once so the worker can process cancellation or finish a terminal
+    # transition that won the race with this request.
+    await asyncio.sleep(0)
+    current = one("SELECT status FROM assessments WHERE id=?", (aid,))
+    if not current or current["status"] != "running":
+        if current and current["status"] == "cancelled":
+            return {"status": "cancelled", "id": aid}
+        raise HTTPException(409, "The assessment reached a terminal state before cancellation was accepted.")
     return {"status": "cancellation_requested", "id": aid}
 
 

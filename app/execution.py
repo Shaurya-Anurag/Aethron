@@ -12,6 +12,7 @@ from .config import settings
 from .database import connect, rows
 from .agent import run_assessment
 from .scope import parse_scope
+from .scanner import MAX_SERVICE_FIELD_LENGTH
 from .intelligence import remediation_research
 
 _tasks: dict[str, asyncio.Task] = {}
@@ -30,6 +31,43 @@ def _event(aid: str, kind: str, title: str, detail: str):
         )
 
 
+def _transition(
+    aid: str, status: str, kind: str, title: str, detail: str,
+    expected_status: str | None = None,
+):
+    """Commit a state change and audit event atomically, optionally using compare-and-set."""
+    with connect() as db:
+        if expected_status is None:
+            cursor = db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
+                (status, _now(), aid),
+            )
+        else:
+            cursor = db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
+                (status, _now(), aid, expected_status),
+            )
+        if cursor.rowcount != 1:
+            raise ValueError("Assessment state changed or transition referenced an unknown assessment.")
+        db.execute(
+            "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+            (aid, _now(), kind, title, detail),
+        )
+
+
+def _transition_if_running(aid: str, status: str, kind: str, title: str, detail: str):
+    """Persist a worker terminal state unless another actor already changed it."""
+    try:
+        _transition(
+            aid, status, kind, title, detail, expected_status="running",
+        )
+    except ValueError:
+        # A stale worker must not overwrite a newer terminal state. Only the
+        # compare-and-set conflict is suppressed; database errors still surface.
+        return False
+    return True
+
+
 async def _run_worker(assessment: dict):
     aid = assessment["id"]
 
@@ -37,6 +75,48 @@ async def _run_worker(assessment: dict):
         _event(aid, kind, title, detail)
 
     async def save_host(result):
+        # Treat adapter output as untrusted at the persistence boundary, even
+        # though the production scanner also validates its own XML.
+        scope = parse_scope(assessment["scope_text"])
+        if not isinstance(result, dict):
+            raise ValueError("Scanner result must be an object.")
+        unexpected_result_fields = set(result) - {"address", "state", "ports"}
+        if unexpected_result_fields:
+            raise ValueError("Scanner result contains unexpected fields.")
+        address = result.get("address")
+        if not isinstance(address, str) or not address.strip() or not scope.allows(address):
+            raise ValueError("Scanner result address is missing or outside the authorized scope.")
+        address = address.strip()
+        if result.get("state") not in {"up", "down", "unknown"}:
+            raise ValueError("Scanner result contains an unsupported host state.")
+        ports = result.get("ports")
+        if not isinstance(ports, list) or len(ports) > 1000:
+            raise ValueError("Scanner result contains an invalid service list.")
+        seen_services = set()
+        for service in ports:
+            if not isinstance(service, dict):
+                raise ValueError("Scanner result contains a malformed service record.")
+            unexpected_service_fields = set(service) - {
+                "port", "protocol", "state", "service", "product", "version", "extra",
+            }
+            if unexpected_service_fields:
+                raise ValueError("Scanner result contains unexpected service fields.")
+            port = service.get("port")
+            protocol = service.get("protocol", "tcp")
+            if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+                raise ValueError("Scanner result contains an invalid port number.")
+            if protocol not in {"tcp", "udp"}:
+                raise ValueError("Scanner result contains an unsupported transport protocol.")
+            identity = (protocol, port)
+            if identity in seen_services:
+                raise ValueError("Scanner result contains a duplicate service record.")
+            seen_services.add(identity)
+            if service.get("state", "open") != "open":
+                raise ValueError("Only open service observations may be persisted.")
+            for field in ("service", "product", "version", "extra"):
+                value = service.get(field, "unknown" if field == "service" else "")
+                if not isinstance(value, str) or len(value) > MAX_SERVICE_FIELD_LENGTH:
+                    raise ValueError("Scanner result contains invalid service metadata.")
         # Keep the host's latest inventory for the UI, but append immutable
         # per-service observations for evidence provenance.
         with connect() as db:
@@ -45,7 +125,7 @@ async def _run_worker(assessment: dict):
                    VALUES(?,?,?,?)
                    ON CONFLICT(assessment_id,address) DO UPDATE SET
                      state=excluded.state, ports_json=excluded.ports_json""",
-                (aid, result["address"], result["state"], json.dumps(result["ports"])),
+                (aid, address, result["state"], json.dumps(result["ports"])),
             )
             observed_at = _now()
             for service in result["ports"]:
@@ -54,7 +134,7 @@ async def _run_worker(assessment: dict):
                        (id,assessment_id,host,port,protocol,state,service,product,version,extra,observed_at)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                     (
-                        uuid.uuid4().hex, aid, result["address"],
+                        uuid.uuid4().hex, aid, address,
                         int(service["port"]), service.get("protocol", "tcp"),
                         service.get("state", "open"), service.get("service", "unknown"),
                         service.get("product", ""), service.get("version", ""),
@@ -63,7 +143,11 @@ async def _run_worker(assessment: dict):
                 )
 
     try:
-        if assessment["mode"] == "demo":
+        mode = assessment.get("mode")
+        if mode not in {"demo", "live"}:
+            raise ValueError("Assessment mode must be explicitly set to 'demo' or 'live'.")
+
+        if mode == "demo":
             # Synthetic fixture is explicitly labelled and never opens a socket.
             demo_hosts = [
                 {
@@ -120,27 +204,21 @@ async def _run_worker(assessment: dict):
                     except Exception as exc:
                         await emit("warning", "Tavily research unavailable", str(exc)[:300])
 
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("complete", _now(), aid),
-            )
-        _event(aid, "system", "Assessment completed", "Execution finished. Review observations and validate findings.")
+        _transition(
+            aid, "complete", "system", "Assessment completed",
+            "Execution finished. Review observations and validate findings.",
+            expected_status="running",
+        )
     except asyncio.CancelledError:
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("cancelled", _now(), aid),
-            )
-        _event(aid, "warning", "Assessment cancelled", "Execution was cancelled by the operator.")
+        _transition_if_running(
+            aid, "cancelled", "warning", "Assessment cancelled",
+            "Execution was cancelled by the operator.",
+        )
         raise
     except Exception as exc:
-        with connect() as db:
-            db.execute(
-                "UPDATE assessments SET status=?,updated_at=? WHERE id=?",
-                ("needs_attention", _now(), aid),
-            )
-        _event(aid, "warning", "Execution halted", str(exc)[:1000])
+        _transition_if_running(
+            aid, "needs_attention", "warning", "Execution halted", str(exc)[:1000],
+        )
     finally:
         _tasks.pop(aid, None)
 
@@ -164,13 +242,25 @@ def cancel_assessment(aid: str) -> bool:
 
 def recover_interrupted_assessments():
     """Fail closed after a process restart; never mark an interrupted run complete."""
+    recovered = 0
     with connect() as db:
-        cursor = db.execute(
-            "UPDATE assessments SET status=?,updated_at=? WHERE status=?",
-            ("needs_attention", _now(), "running"),
-        )
-        count = cursor.rowcount
-    if count:
-        # A global event cannot be linked to a single assessment; status is authoritative.
-        return count
-    return 0
+        interrupted = db.execute(
+            "SELECT id FROM assessments WHERE status=? ORDER BY id", ("running",)
+        ).fetchall()
+        for row in interrupted:
+            aid = row["id"]
+            cursor = db.execute(
+                "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
+                ("needs_attention", _now(), aid, "running"),
+            )
+            if cursor.rowcount != 1:
+                continue
+            db.execute(
+                "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
+                (
+                    aid, _now(), "warning", "Assessment interrupted",
+                    "Process restart detected while assessment was running; outcome requires operator review.",
+                ),
+            )
+            recovered += 1
+    return recovered

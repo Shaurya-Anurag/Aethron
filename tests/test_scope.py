@@ -45,3 +45,39 @@ def test_ipv6_is_rejected():
 def test_invalid_cidr_is_rejected():
     with pytest.raises(ValueError):
         parse_scope("192.168.1.1/99")
+
+
+def test_parsed_scope_is_immutable_and_uses_immutable_collections():
+    from dataclasses import FrozenInstanceError
+
+    scope = parse_scope("10.0.0.0/24\n192.168.1.10\nlab.internal")
+
+    assert isinstance(scope.networks, tuple)
+    assert isinstance(scope.addresses, frozenset)
+    assert isinstance(scope.hostnames, frozenset)
+
+    with pytest.raises(FrozenInstanceError):
+        scope.networks = ()
+
+    with pytest.raises(AttributeError):
+        scope.addresses.add("8.8.8.8")
+
+    with pytest.raises(AttributeError):
+        scope.hostnames.add("attacker.example")
+
+
+def test_direct_scope_construction_also_freezes_caller_owned_collections():
+    from app.scope import Scope
+
+    networks = []
+    addresses = {"127.0.0.1"}
+    hostnames = {"lab.internal"}
+    scope = Scope(networks, addresses, hostnames)
+
+    addresses.add("8.8.8.8")
+    hostnames.add("attacker.example")
+    networks.append(None)
+
+    assert scope.addresses == frozenset({"127.0.0.1"})
+    assert scope.hostnames == frozenset({"lab.internal"})
+    assert scope.networks == ()
