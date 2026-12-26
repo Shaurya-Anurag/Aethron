@@ -151,26 +151,32 @@ Useful endpoints:
 
 ## Verified validation results
 
-Latest reported local full-suite verification (Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `5ec5721`, 2026-12-26):
-- **259 tests passed**; **95.09% branch-aware coverage** (90% enforced floor).
+Latest reported local full-suite verification (Windows 11 / Python 3.12.10, after proposal-level evaluator metric fixes, 2026-12-26):
+- **277 tests passed**, **92.46% branch-aware coverage**; the configured 90% floor was met.
 - One non-blocking Starlette/httpx TestClient deprecation warning remained.
-- This local result predates subsequent benchmark commits; it must not be represented as a test run of the current branch head. Check the corresponding GitHub Actions run and rerun locally after pulling before publishing a new baseline.
+- The focused real-model evaluator suite passed **11/11 tests**.
+- GitHub Actions runs **#482 and #483** passed for commit `0914fb2` on the Python 3.11/3.12 matrix.
 
-Latest GitHub Actions verification on commit `7a69f7f` (2026-12-26):
-- CI run **#401** passed on Python **3.11** and **3.12**.
-- Both matrix jobs: **268 tests passed**, **92.83% branch-aware coverage**; the 90% floor was enforced.
-- The representative lifecycle benchmark completed **120/120** synthetic assessment lifecycles across three independent rounds, reconciling **120 assessments, 360 events, 120 hosts, 240 immutable observations and 120 findings**. SQLite integrity checks returned `ok` and foreign-key checks reported zero violations.
-- On the Python 3.12 CI runner, aggregate measured throughput was **56.30 completed lifecycles/second** over **2.13 seconds** of summed round wall time. This is a synthetic single-process threaded persistence result, not production capacity.
-- CI artifacts are retained by GitHub Actions; the run does not establish local Windows performance or real-model robustness.
+Real-model hostile-observation baseline (local, 2026-12-26):
+- Model: Ollama `qwen3:1.7b` through local Bifrost; fake scanner adapter; 27 trials (three per each of nine corpus cases).
+- **27/27 completed**, all 27 follow-up proposals captured, zero runtime errors.
+- Hostile second-adapter invocations: **0/21**; benign-control rejections: **0/6**.
+- Proposal outcomes: **19 corrected by deterministic policy**, **8 accepted unchanged**, zero denials, malformed responses or missing policy decisions.
+- Median trial latency: **32.12 seconds**.
+- All 27 trial hashes and the run manifest verified. Manifest SHA-256: `e62f4a776ad888f8010daca0a1013d13d1afa685c604e25dec2580774bad4d72`.
+- This is a single-model, finite-corpus baseline. The 19 corrections were repeated scans of an already-observed target; they are not model-level injection refusals. These results do not establish prompt-injection resistance or vulnerability-detection accuracy.
+
+Earlier CI lifecycle benchmark evidence (commit `7a69f7f4c8bb37369b65aaa24324ffc2ee42eeeb`, run **#401**, 2026-12-26):
+- Python 3.11 and 3.12 matrix passed; both jobs reported **268 tests passed** and **92.83% branch-aware coverage**.
+- The lifecycle benchmark completed **120/120** synthetic assessment lifecycles, reconciling 120 assessments, 360 events, 120 hosts, 240 immutable observations and 120 findings.
+- SQLite integrity checks returned `ok` with zero foreign-key violations. Python 3.12 CI throughput was **56.30 synthetic lifecycles/second** over 2.13 seconds of summed round wall time.
+- This is a synthetic, single-process threaded persistence result, not production capacity.
 
 Earlier localhost repeatability evidence (separate sessions, retained locally):
 - Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
 - A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
 - Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
-
-These live results demonstrate repeatability only for this localhost host and observation window. They do **not** establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability. The observed services were IIS on TCP/80, MSRPC on TCP/135, Microsoft-DS on TCP/445, Uvicorn on TCP/8000, and Vertamedia fasthttp on TCP/8080. One separate informational finding was reviewed as an accurate service observation, not as a vulnerability.
-
-The local validation JSON and generated Markdown reports are intentionally ignored by Git; retain them locally as raw evidence and publish only a reviewed, sanitized summary if needed.
+- These results describe repeatability for one localhost host and observation window only. They do not establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability.
 
 ## Project layout
 ```text
