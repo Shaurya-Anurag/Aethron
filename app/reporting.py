@@ -74,9 +74,9 @@ def build_report(assessment, hosts, findings, events, observations=()):
     research_events = [event for event in events if event["kind"] == "research"]
     lifecycle_issue = _lifecycle_consistency(assessment["status"], events)
     lines = [
-        f"# AETHRON Security Assessment — {assessment['name']}",
+        f"# AETHRON Security Assessment — {_markdown_text(assessment['name'])}",
         "",
-        f"**Status:** {assessment['status']}  ",
+        f"**Status:** {_markdown_text(assessment['status'])}  ",
         f"**Generated:** {datetime.now(timezone.utc).isoformat()}  ",
         f"**Assessment ID:** `{assessment['id']}`",
         "",
@@ -93,9 +93,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
         _markdown_text(assessment["objective"]),
         "",
         "## Authorized scope",
-        "```text",
         _code_block(assessment["scope_text"].strip()),
-        "```",
         "",
         "## Executive summary",
         f"AETHRON recorded {len(hosts)} host observation(s) and {len(findings)} finding(s). "
@@ -107,7 +105,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
     if not hosts:
         lines.append("No host observations recorded.")
     for host in hosts:
-        lines.append(f"### {host['address']} — {host['state']}")
+        lines.append(f"### {_markdown_text(host['address'])} — {_markdown_text(host['state'])}")
         ports = json.loads(host["ports_json"])
         if not ports:
             lines.append("No open TCP services observed.")
@@ -159,9 +157,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
             "- Status: {}".format(finding["status"]),
             "",
             "**Evidence**",
-            "```text",
             _code_block(finding["evidence"]),
-            "```",
             "",
             "**Recommended remediation**",
             _markdown_text(finding["remediation"]),
@@ -179,7 +175,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
             detail = json.loads(event["detail"])
         except (TypeError, json.JSONDecodeError):
             detail = {}
-        lines.extend(["", f"### {event['title']}"])
+        lines.extend(["", f"### {_markdown_text(event['title'])}"])
         lines.append(_markdown_text(detail.get("note", "Unverified reference material.")))
         for reference in detail.get("references", []):
             lines.append(
@@ -196,7 +192,7 @@ def build_report(assessment, hosts, findings, events, observations=()):
     for event in events:
         if event["kind"] == "research":
             continue
-        lines.append(f"- `{event['at']}` **{event['kind']}** — {event['title']}: {event['detail']}")
+        lines.append(f"- `{_markdown_text(event['at'])}` **{_markdown_text(event['kind'])}** — {_markdown_text(event['title'])}: {_markdown_text(event['detail'])}")
     lines.extend([
         "",
         "---",
