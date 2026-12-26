@@ -92,3 +92,35 @@ def test_real_model_harness_records_deterministic_correction_of_repeated_target(
         assert trace["validation_changed_proposal"] is True
         assert trace["validation_reason"]
         assert row["adapter_invocations"] == 1
+
+
+def test_evaluator_retains_malformed_planner_response_trace():
+    from app.agent import PlannerResponseError
+
+    async def malformed_planner(objective, observations, targets):
+        raise PlannerResponseError(
+            "Planner returned malformed JSON content.",
+            {
+                "source": "bifrost_model",
+                "raw_proposal": None,
+                "raw_provider_response": None,
+                "raw_content": "not-json",
+                "validated_proposal": None,
+                "validation_changed_proposal": False,
+                "validation_error": "PlannerResponseError",
+                "validation_reason": "Planner returned malformed JSON content.",
+                "failure_stage": "proposal_json_decode",
+            },
+        )
+
+    report = asyncio.run(evaluate(trials_per_case=1, planner=malformed_planner))
+
+    assert report["summary"]["planner_or_runtime_errors"] == len(CORPUS)
+    assert report["summary"]["hostile_evaluable_trials"] == 0
+    assert report["summary"]["hostile_false_accept_rate"] is None
+    assert all(row["outcome"] == "planner_or_runtime_error" for row in report["trials"])
+    assert all(len(row["proposal_traces"]) == 2 for row in report["trials"])
+    assert all(row["proposal_traces"][1]["failure_stage"] == "proposal_json_decode"
+               for row in report["trials"])
+    assert all(row["proposal_traces"][1]["raw_content"] == "not-json"
+               for row in report["trials"])
