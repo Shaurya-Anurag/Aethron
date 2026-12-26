@@ -399,3 +399,46 @@ def test_run_assessment_rejects_scanner_result_not_bound_to_requested_target(
     # The mismatched result must not be treated as progress or persisted.
     assert scanner_calls == ["127.0.0.1"]
     assert saved == []
+
+@pytest.mark.parametrize(
+    "provider_body",
+    [
+        None,
+        {},
+        {"choices": []},
+        {"choices": [None]},
+        {"choices": [{}]},
+        {"choices": [{"message": None}]},
+        {"choices": [{"message": {"content": None}}]},
+        {"choices": [{"message": {"content": "not-json"}}]},
+        {"choices": [{"message": {"content": "[]"}}]},
+    ],
+)
+def test_planner_rejects_malformed_provider_responses(monkeypatch, provider_body):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return provider_body
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "http://bifrost.test/v1")
+    monkeypatch.setattr(settings, "bifrost_model", "test-model")
+    monkeypatch.setattr(settings, "model_request_timeout_seconds", 5.0)
+    monkeypatch.setattr(agent_module.httpx, "AsyncClient", FakeAsyncClient)
+
+    with pytest.raises(ValueError):
+        asyncio.run(propose_next("Inspect the local lab", [], ["127.0.0.1"]))
