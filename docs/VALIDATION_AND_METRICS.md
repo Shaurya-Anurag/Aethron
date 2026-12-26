@@ -81,7 +81,7 @@ These are proposed gates:
 
 ## Research extension status
 
-The `research/security-evaluation-v1` branch introduces a research evaluation plan, versioned threat-case taxonomy, and structured allow-decision events. It also tightens the planner proposal model to reject unknown fields and bound action, target and rationale lengths. These are implementation changes, not yet measured results. The adversarial scenario taxonomy is currently a protocol scaffold: do not report adversarial robustness, architecture-comparison results, prompt-injection resistance, tool-output manipulation resistance, or benchmark completion until boundary-specific tests and raw CI artifacts exist. The policy event records allow decisions only; structured deny records remain outstanding. SQLite events remain mutable by a privileged database operator.
+The `research/security-evaluation-v1` branch includes a deterministic adversarial orchestration harness that exercises the real `run_assessment` and gateway path using scripted planner outputs and a fake adapter. Its seven fixed cases cover authorized completion, out-of-inventory targets, unsupported actions, malformed proposal objects, premature stop, repeated targets and scanner-result identity mismatch. The harness emits case-level JSON, a scenario digest, false-accept/false-rejection metrics and is run in CI. This is measured finite-case integration evidence only; it is not an LLM robustness benchmark, prompt-injection evaluation, tool-output manipulation study, or general security guarantee. Structured deny events are emitted for rejected planner proposals and scanner identity mismatches. SQLite events remain mutable by a privileged database operator.
 
 ## Deterministic adversarial orchestration evaluation
 
