@@ -131,32 +131,32 @@ async def propose_next(
 
     try:
         response_body = response.json()
-        if not isinstance(response_body, dict):
-            raise ValueError("Provider response must be a JSON object.")
-        choices = response_body.get("choices")
-        if not isinstance(choices, list) or not choices:
-            raise ValueError("Provider response must contain at least one choice.")
-        first_choice = choices[0]
-        if not isinstance(first_choice, dict):
-            raise ValueError("Provider choice must be a JSON object.")
-        message = first_choice.get("message")
-        if not isinstance(message, dict):
-            raise ValueError("Provider choice must contain a message object.")
-        content = message.get("content")
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Planner message content must be a non-empty string.")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner returned a malformed provider response.") from exc
+
+    if not isinstance(response_body, dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    choices = response_body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Planner returned empty or non-text content.")
+
+    try:
         proposal_data = json.loads(content)
-        if not isinstance(proposal_data, dict):
-            raise ValueError("Planner content must be a JSON object.")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner returned malformed JSON content.") from exc
+    if not isinstance(proposal_data, dict):
+        raise ValueError("Planner content must be a JSON object.")
+
+    try:
         proposal = ActionProposal.model_validate(proposal_data)
-    except (TypeError, KeyError, json.JSONDecodeError) as exc:
-        raise ValueError("Planner returned a malformed provider response.") from exc
-    except ValueError as exc:
-        # Normalize provider/JSON decoding failures while preserving explicit
-        # validation errors raised above.
-        if str(exc).startswith(("Provider ", "Planner message ", "Planner content ")):
-            raise
-        raise ValueError("Planner returned a malformed provider response.") from exc
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner proposal failed schema validation.") from exc
 
     return validate_proposal(proposal, targets, observations)
 
