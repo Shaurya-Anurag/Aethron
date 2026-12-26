@@ -68,7 +68,7 @@ def init_db():
     with connect() as db:
         # Keep schema creation and the legacy column migration in one transaction.
         # executescript commits any prior transaction, so BEGIN must be part of the script.
-        db.executescript("BEGIN IMMEDIATE;\\n" + SCHEMA)
+        db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
         finding_columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
         if "observation_id" not in finding_columns:
             db.execute(
