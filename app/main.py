@@ -110,16 +110,21 @@ async def run(aid: str):
         raise HTTPException(409, "Assessment is already running.")
     if assessment["status"] == "complete":
         raise HTTPException(409, "Assessment is already complete. Create a new assessment to run it again.")
-    _transition(
-        aid, "running", "system", "Execution queued",
-        "Assessment worker accepted the run.",
-    )
+    try:
+        _transition(
+            aid, "running", "system", "Execution queued",
+            "Assessment worker accepted the run.",
+            expected_status=assessment["status"],
+        )
+    except ValueError:
+        raise HTTPException(409, "Assessment state changed; reload before starting a run.")
     try:
         start_assessment(assessment)
     except RuntimeError as exc:
         _transition(
             aid, "needs_attention", "warning", "Execution queue rejected",
             str(exc)[:500],
+            expected_status="running",
         )
         raise HTTPException(409, str(exc))
     return {"status": "running", "id": aid}
