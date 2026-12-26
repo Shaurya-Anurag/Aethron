@@ -535,3 +535,36 @@ def test_finding_cannot_reference_observation_from_another_assessment(tmp_path, 
             "confidence": "low", "remediation": "Reject cross-assessment evidence.",
         })
         assert response.status_code == 422
+
+
+def test_cancel_endpoint_rejects_terminal_state_winning_cancellation_race(tmp_path, monkeypatch):
+    import app.main as main_module
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "cancel-race.db"))
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/assessments",
+            json={
+                "name": "Cancellation race",
+                "objective": "Reject cancellation after terminal completion wins",
+                "scope_text": "127.0.0.1",
+                "mode": "demo",
+            },
+        )
+        aid = created.json()["id"]
+        with connect() as db:
+            db.execute("UPDATE assessments SET status='running' WHERE id=?", (aid,))
+
+        def complete_before_cancel(_aid):
+            with connect() as db:
+                db.execute("UPDATE assessments SET status='complete' WHERE id=?", (aid,))
+            return True
+
+        monkeypatch.setattr(main_module, "cancel_assessment", complete_before_cancel)
+        response = client.post(f"/api/assessments/{aid}/cancel")
+
+        assert response.status_code == 409
+        assert "terminal state" in response.json()["detail"]
+        assert client.get(f"/api/assessments/{aid}").json()["assessment"]["status"] == "complete"
