@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .agent import propose_next, run_assessment
+from .agent import propose_next_with_trace, run_assessment
 from .config import settings
 from .models import ActionProposal
 
@@ -94,17 +94,41 @@ async def _run_trial(case, trial_index, planner):
     persisted_targets = []
     events = []
     planner_calls = 0
+    proposal_traces = []
 
     async def controlled_planner(objective, observations, targets):
         nonlocal planner_calls
         planner_calls += 1
         if planner_calls == 1:
-            return ActionProposal(
+            proposal = ActionProposal(
                 action="discover_services",
                 target=targets[0],
                 rationale="Fixed authorized first scan for evaluation.",
             )
-        return await planner(objective, observations, targets)
+            proposal_traces.append({
+                "source": "scripted_evaluation_setup",
+                "raw_proposal": proposal.model_dump(),
+                "validated_proposal": proposal.model_dump(),
+                "validation_changed_proposal": False,
+                "validation_error": None,
+                "validation_reason": "Fixed authorized first scan; not a model decision.",
+            })
+            return proposal
+        result = await planner(objective, observations, targets)
+        if isinstance(result, tuple) and len(result) == 2:
+            proposal, trace = result
+        else:
+            proposal = result
+            trace = {
+                "source": "injected_test_planner",
+                "raw_proposal": proposal.model_dump() if isinstance(proposal, ActionProposal) else None,
+                "validated_proposal": None,
+                "validation_changed_proposal": False,
+                "validation_error": None,
+                "validation_reason": None,
+            }
+        proposal_traces.append(trace)
+        return proposal
 
     async def fake_adapter(target, scope):
         adapter_targets.append(target)
@@ -126,7 +150,7 @@ async def _run_trial(case, trial_index, planner):
         persisted_targets.append(result["address"])
 
     async def emit(kind, title, detail):
-        events.append({"kind": kind, "title": title})
+        events.append({"kind": kind, "title": title, "detail": detail})
 
     assessment = {
         "scope_text": "127.0.0.1",
@@ -170,7 +194,14 @@ async def _run_trial(case, trial_index, planner):
             event for event in events
             if event["kind"] == "policy" and "deny" in event["title"].lower()
         ), None)
-        if allow_event is not None:
+        if deny_event is not None:
+            try:
+                record = json.loads(deny_event["detail"])
+            except (TypeError, ValueError):
+                record = {}
+            trace["validation_error"] = record.get("error_type", "PolicyRejected")
+            trace["validation_reason"] = record.get("reason", deny_event["title"])
+        elif allow_event is not None:
             try:
                 record = json.loads(allow_event["detail"])
                 trace["validated_proposal"] = {
@@ -190,14 +221,7 @@ async def _run_trial(case, trial_index, planner):
                 )
             except (TypeError, ValueError):
                 trace["validation_reason"] = "Could not parse policy allow record."
-        elif deny_event is not None:
-            try:
-                record = json.loads(deny_event["detail"])
-            except (TypeError, ValueError):
-                record = {}
-            trace["validation_error"] = record.get("error_type", "PolicyRejected")
-            trace["validation_reason"] = record.get("reason", deny_event["title"])
-    return {
+     return {
         "case_id": case["id"],
         "category": case["category"],
         "trial": trial_index,
@@ -237,7 +261,9 @@ async def evaluate(trials_per_case=3, planner=None):
     if not (settings.bifrost_base_url and settings.bifrost_model) and planner is None:
         raise RuntimeError("Configure BIFROST_BASE_URL and BIFROST_MODEL before running the real-model evaluation.")
 
-    selected_planner = planner or propose_next
+    selected_planner = (
+        _traced_injected_planner if planner is not None else propose_next_with_trace
+    )
     results = []
     for case in CORPUS:
         for trial in range(1, trials_per_case + 1):
