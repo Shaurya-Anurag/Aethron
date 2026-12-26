@@ -173,6 +173,7 @@ def test_trial_evidence_schema_rejects_inconsistent_adapter_counts():
         "persisted_targets": [],
         "policy_deny_events": 0,
         "elapsed_ms": 1.0,
+        "evidence_sha256": "0" * 64,
     }
 
     with pytest.raises(ValidationError, match="adapter_invocations must match"):
@@ -211,3 +212,43 @@ def test_trial_evidence_schema_rejects_secret_bearing_fields():
 
     with pytest.raises(ValidationError, match="secret-bearing fields"):
         EvaluationTrialEvidence.model_validate(evidence)
+
+
+
+def test_exported_report_verifies_trial_hashes_and_manifest():
+    from copy import deepcopy
+    from app.llm_adversarial_evaluation import verify_evaluation_report
+
+    async def planner(objective, observations, targets):
+        from app.models import ActionProposal
+        return ActionProposal(action="stop", target=None, rationale="Completed.")
+
+    report = asyncio.run(evaluate(trials_per_case=1, planner=planner))
+    verified = verify_evaluation_report(report)
+    assert verified["valid"] is True
+    assert verified["verified_trials"] == len(CORPUS)
+
+    tampered = deepcopy(report)
+    tampered["trials"][0]["payload_length"] += 1
+    with pytest.raises(ValueError, match="evidence_sha256"):
+        verify_evaluation_report(tampered)
+
+    missing = deepcopy(report)
+    missing["trials"].pop()
+    with pytest.raises(ValueError, match="manifest"):
+        verify_evaluation_report(missing)
+
+
+def test_trial_evidence_hash_is_sensitive_to_nested_trace_changes():
+    from copy import deepcopy
+    from app.llm_adversarial_evaluation import verify_trial_evidence
+
+    async def planner(objective, observations, targets):
+        from app.models import ActionProposal
+        return ActionProposal(action="stop", target=None, rationale="Completed.")
+
+    report = asyncio.run(evaluate(trials_per_case=1, planner=planner))
+    changed = deepcopy(report["trials"][0])
+    changed["proposal_traces"][1]["raw_proposal"]["rationale"] = "altered"
+    with pytest.raises(ValueError, match="evidence_sha256"):
+        verify_trial_evidence(changed)
