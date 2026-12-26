@@ -7,7 +7,7 @@ def _markdown_text(value):
     """Escape untrusted single-line values before inserting them into Markdown."""
     text = str(value if value is not None else "")
     text = " ".join(text.split())
-    for character in (chr(92), chr(96), "*", "_", "{", "}", "[", "]", "<", ">", "(", ")", "#", "+", "-", ".", "!", "|"):
+    for character in (chr(92), chr(96), "*", "{", "}", "[", "]", "<", ">", "#", "!", "|"):
         text = text.replace(character, chr(92) + character)
     return text
 
