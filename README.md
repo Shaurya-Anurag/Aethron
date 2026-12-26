@@ -57,6 +57,14 @@ Run the fixed deterministic policy regression suite and retain its JSON artifact
 python -m app.evaluation --output artifacts/policy-evaluation.json
 ```
 
+Run the deterministic adversarial orchestration evaluation (real orchestration and gateway, injected fake adapter; no network or Nmap):
+
+```bash
+python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json
+```
+
+This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
+
 GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy evaluation artifact. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
 
 ## Configure integrations
