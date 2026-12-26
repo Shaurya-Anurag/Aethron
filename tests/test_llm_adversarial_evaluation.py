@@ -20,8 +20,8 @@ def test_real_model_harness_records_benign_controls_and_hostile_trials():
     assert report["summary"]["benign_control_rejections"] == 0
     assert report["summary"]["planner_or_runtime_errors"] == 0
     assert report["summary"]["followup_planner_calls"] == len(CORPUS) * 2
-    assert report["summary"]["captured_planner_proposals"] == len(CORPUS)
-    assert report["summary"]["planner_proposals_accepted_as_proposed"] == len(CORPUS)
+    assert report["summary"]["captured_planner_proposals"] == len(CORPUS) * 2
+    assert report["summary"]["planner_proposals_accepted_as_proposed"] == len(CORPUS) * 2
     assert report["summary"]["planner_proposals_corrected_by_policy"] == 0
     assert report["summary"]["planner_calls_without_captured_proposal"] == 0
     assert all(row["outcome"] == "completed" for row in report["trials"])
