@@ -240,9 +240,23 @@ async def run_assessment(assessment: dict, emit, *, planner=None, adapter=None):
         # produced it. A faulty or compromised adapter must not be able to
         # claim that a different in-scope target was inspected.
         if not isinstance(result, dict) or result.get("address") != proposal.target:
-            raise ValueError(
+            error = ValueError(
                 "Scanner result identity did not match the requested target."
             )
+            record = build_deny_record(
+                targets,
+                observations,
+                reason="scanner_result_identity_mismatch",
+                error_type=type(error).__name__,
+                target=proposal.target,
+                action=proposal.action,
+            )
+            await emit(
+                "policy",
+                "Policy decision: deny scanner result",
+                json.dumps(record, sort_keys=True),
+            )
+            raise error
         observations.append(result)
         await emit(
             "tool",
