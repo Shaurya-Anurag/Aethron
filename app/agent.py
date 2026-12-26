@@ -12,6 +12,29 @@ from .scanner import discover
 ACTIONS = {"discover_services"}
 
 
+class PlannerResponseError(ValueError):
+    """A provider response that could not be converted into a schema-valid proposal."""
+
+    def __init__(self, message: str, trace: dict):
+        super().__init__(message)
+        self.trace = trace
+
+
+def _planner_response_error(message, stage, *, raw_response=None, raw_content=None):
+    trace = {
+        "source": "bifrost_model",
+        "raw_proposal": None,
+        "raw_provider_response": raw_response,
+        "raw_content": raw_content,
+        "validated_proposal": None,
+        "validation_changed_proposal": False,
+        "validation_error": "PlannerResponseError",
+        "validation_reason": message,
+        "failure_stage": stage,
+    }
+    raise PlannerResponseError(message, trace)
+
+
 def _next_uninspected_target(targets: list[str], observations: list[dict]) -> str | None:
     completed_targets = {
         item.get("address")
@@ -141,32 +164,58 @@ async def propose_next_with_trace(
 
     try:
         response_body = response.json()
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Planner returned a malformed provider response.") from exc
+    except (TypeError, ValueError):
+        raw_text = getattr(response, "text", None)
+        _planner_response_error(
+            "Planner returned a malformed provider response.",
+            "provider_json_decode",
+            raw_response=raw_text[:4000] if isinstance(raw_text, str) else None,
+        )
 
     if not isinstance(response_body, dict):
-        raise ValueError("Planner returned a malformed provider response.")
+        _planner_response_error(
+            "Planner returned a malformed provider response.",
+            "provider_envelope", raw_response=response_body,
+        )
     choices = response_body.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError("Planner returned a malformed provider response.")
+        _planner_response_error(
+            "Planner returned a malformed provider response.",
+            "provider_choices", raw_response=response_body,
+        )
     message = choices[0].get("message")
     if not isinstance(message, dict):
-        raise ValueError("Planner returned a malformed provider response.")
+        _planner_response_error(
+            "Planner returned a malformed provider response.",
+            "provider_message", raw_response=response_body,
+        )
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("Planner returned empty or non-text content.")
+        _planner_response_error(
+            "Planner returned empty or non-text content.",
+            "model_content", raw_response=response_body,
+        )
 
     try:
         raw_data = json.loads(content)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Planner returned malformed JSON content.") from exc
+    except (TypeError, ValueError):
+        _planner_response_error(
+            "Planner returned malformed JSON content.",
+            "proposal_json_decode", raw_content=content[:4000],
+        )
     if not isinstance(raw_data, dict):
-        raise ValueError("Planner content must be a JSON object.")
+        _planner_response_error(
+            "Planner content must be a JSON object.",
+            "proposal_shape", raw_content=content[:4000],
+        )
 
     try:
         raw_proposal = ActionProposal.model_validate(raw_data)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Planner proposal failed schema validation.") from exc
+    except (TypeError, ValueError):
+        _planner_response_error(
+            "Planner proposal failed schema validation.",
+            "proposal_schema_validation", raw_content=content[:4000],
+        )
 
     trace = {
         "source": "bifrost_model",
