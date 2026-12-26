@@ -180,12 +180,12 @@ def build_report(assessment, hosts, findings, events, observations=()):
         for reference in detail.get("references", []):
             lines.append(
                 f"- {_reference_link(reference.get('title'), reference.get('url'))} "
-                f"— verification: {reference.get('verification_status', 'unverified')}; "
-                f"source category: {reference.get('source_category', 'legacy_unclassified')} ({reference.get('source_host', 'unknown host')}); "
-                f"relevance: {reference.get('relevance_status', 'legacy_unclassified')}; "
-                f"product match in excerpt: {reference.get('product_term_match', False)}; "
-                f"service match in excerpt: {reference.get('service_term_match', False)}; "
-                f"version in returned excerpt: {reference.get('exact_version_in_returned_excerpt', reference.get('exact_version_mentioned', False))}."
+                f"— verification: {_markdown_text(reference.get('verification_status', 'unverified'))}; "
+                f"source category: {_markdown_text(reference.get('source_category', 'legacy_unclassified'))} ({_markdown_text(reference.get('source_host', 'unknown host'))}); "
+                f"relevance: {_markdown_text(reference.get('relevance_status', 'legacy_unclassified'))}; "
+                f"product match in excerpt: {_markdown_text(reference.get('product_term_match', False))}; "
+                f"service match in excerpt: {_markdown_text(reference.get('service_term_match', False))}; "
+                f"version in returned excerpt: {_markdown_text(reference.get('exact_version_in_returned_excerpt', reference.get('exact_version_mentioned', False)))}."
             )
 
     lines.extend(["", "## Activity record"])
