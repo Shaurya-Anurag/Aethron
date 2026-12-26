@@ -93,6 +93,17 @@ jobs:
           path: artifacts/database-mixed-benchmark.json
           if-no-files-found: ignore
 
+      - name: Run representative assessment lifecycle persistence benchmark
+        run: python -m app.database_lifecycle_benchmark --workers 4 --assessments-per-worker 10 --rounds 3 --output artifacts/database-lifecycle-benchmark.json
+
+      - name: Upload assessment lifecycle persistence benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aethron-database-lifecycle-benchmark
+          path: artifacts/database-lifecycle-benchmark.json
+          if-no-files-found: ignore
+
       - name: Upload execution benchmark artifact
         if: always()
         uses: actions/upload-artifact@v4
