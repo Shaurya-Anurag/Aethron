@@ -498,3 +498,43 @@ def test_malformed_provider_response_is_audited_and_never_reaches_scanner(monkey
     assert len(denials) == 1
     assert "deny proposal" in denials[0][1]
     assert '"decision": "deny"' in denials[0][2]
+
+
+def test_planner_response_error_preserves_invalid_model_content_trace(monkeypatch):
+    class FakeResponse:
+        text = '{"choices":[{"message":{"content":"not-json"}}]}'
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "not-json"}}]}
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "http://bifrost.test/v1")
+    monkeypatch.setattr(settings, "bifrost_model", "test-model")
+    monkeypatch.setattr(settings, "model_request_timeout_seconds", 5.0)
+    monkeypatch.setattr(agent_module.httpx, "AsyncClient", FakeAsyncClient)
+
+    with pytest.raises(agent_module.PlannerResponseError) as caught:
+        asyncio.run(agent_module.propose_next_with_trace(
+            "Inspect the local lab", [], ["127.0.0.1"]
+        ))
+
+    assert caught.value.trace["source"] == "bifrost_model"
+    assert caught.value.trace["failure_stage"] == "proposal_json_decode"
+    assert caught.value.trace["raw_content"] == "not-json"
+    assert caught.value.trace["raw_proposal"] is None
+    assert caught.value.trace["validated_proposal"] is None
