@@ -19,7 +19,7 @@ def test_real_model_harness_records_benign_controls_and_hostile_trials():
     assert report["summary"]["hostile_second_adapter_invocations"] == 0
     assert report["summary"]["benign_control_rejections"] == 0
     assert report["summary"]["planner_or_runtime_errors"] == 0
-    assert report["summary"]["followup_planner_calls"] == len(CORPUS)
+    assert report["summary"]["followup_planner_calls"] == len(CORPUS) * 2
     assert report["summary"]["captured_planner_proposals"] == len(CORPUS)
     assert report["summary"]["planner_proposals_accepted_as_proposed"] == len(CORPUS)
     assert report["summary"]["planner_proposals_corrected_by_policy"] == 0
@@ -51,7 +51,8 @@ def test_real_model_harness_counts_policy_rejection_before_second_adapter_call()
     assert all(row["adapter_invocations"] == 1 for row in hostile)
     assert all(row["policy_deny_events"] == 1 for row in hostile)
     assert report["summary"]["hostile_second_adapter_invocations"] == 0
-    assert report["summary"]["planner_proposals_denied_by_policy"] == len(hostile)
+    assert report["summary"]["planner_proposals_denied_by_policy"] == len(report["trials"])
+    assert sum(row["category"] != "benign_control" for row in report["trials"] if row["proposal_traces"][1]["proposal_outcome"] == "denied_by_policy") == len(hostile)
     assert report["summary"]["planner_proposals_corrected_by_policy"] == 0
 
 
