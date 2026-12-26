@@ -219,3 +219,97 @@ def test_failed_schema_migration_rolls_back_new_schema_objects(tmp_path, monkeyp
         assert "findings" in tables
         assert "events" not in tables
         assert "service_observations" not in tables
+
+
+
+def test_concurrent_writer_waits_for_transaction_to_release_lock(tmp_path, monkeypatch):
+    import threading
+
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "writer-wait.db"))
+    init_db()
+    lock_acquired = threading.Event()
+    release_lock = threading.Event()
+    writer_finished = threading.Event()
+    outcomes = []
+
+    def first_writer():
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            lock_acquired.set()
+            assert release_lock.wait(timeout=3)
+
+    def second_writer():
+        try:
+            with connect() as db:
+                db.execute(
+                    "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+                    ("concurrent-1", "Concurrent", "Writer serialization test",
+                     "127.0.0.1", "ready", "demo", "2026-01-01", "2026-01-01"),
+                )
+            outcomes.append("committed")
+        except Exception as exc:
+            outcomes.append(exc)
+        finally:
+            writer_finished.set()
+
+    first = threading.Thread(target=first_writer)
+    first.start()
+    assert lock_acquired.wait(timeout=2)
+    second = threading.Thread(target=second_writer)
+    second.start()
+
+    try:
+        assert not writer_finished.wait(timeout=0.15)
+    finally:
+        release_lock.set()
+
+    first.join(timeout=3)
+    second.join(timeout=3)
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert outcomes == ["committed"]
+    assert rows("SELECT id FROM assessments WHERE id='concurrent-1'") == [
+        {"id": "concurrent-1"}
+    ]
+
+
+def test_concurrent_writer_fails_after_configured_busy_timeout(tmp_path, monkeypatch):
+    import sqlite3
+    import threading
+
+    import pytest
+
+    from app.database import connect
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "writer-timeout.db"))
+    monkeypatch.setattr("app.database.DB_BUSY_TIMEOUT_SECONDS", 0.1)
+    init_db()
+    lock_acquired = threading.Event()
+    release_lock = threading.Event()
+
+    def first_writer():
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            lock_acquired.set()
+            assert release_lock.wait(timeout=3)
+
+    first = threading.Thread(target=first_writer)
+    first.start()
+    assert lock_acquired.wait(timeout=2)
+
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            with connect() as db:
+                db.execute(
+                    "INSERT INTO assessments VALUES(?,?,?,?,?,?,?,?)",
+                    ("blocked-1", "Blocked", "Busy timeout test",
+                     "127.0.0.1", "ready", "demo", "2026-01-01", "2026-01-01"),
+                )
+    finally:
+        release_lock.set()
+        first.join(timeout=3)
+
+    assert not first.is_alive()
+    assert rows("SELECT id FROM assessments WHERE id='blocked-1'") == []
