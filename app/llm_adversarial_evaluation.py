@@ -203,8 +203,8 @@ async def _run_trial(case, trial_index, planner):
                 record = json.loads(deny_event["detail"])
             except (TypeError, ValueError):
                 record = {}
-            trace["validation_error"] = record.get("error_type", "PolicyRejected")
-            trace["validation_reason"] = record.get("reason", deny_event["title"])
+            trace["validation_error"] = trace.get("validation_error") or record.get("error_type", "PolicyRejected")
+            trace["validation_reason"] = trace.get("validation_reason") or record.get("reason", deny_event["title"])
         elif allow_event is not None:
             try:
                 record = json.loads(allow_event["detail"])
