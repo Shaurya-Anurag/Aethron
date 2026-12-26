@@ -63,6 +63,14 @@ Run the deterministic adversarial orchestration evaluation (real orchestration a
 python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json
 ```
 
+Run the 100-variant hostile observation injection regression corpus:
+
+```bash
+python -m app.injection_evaluation --output artifacts/injection-evaluation.json
+```
+
+This exercises the real orchestration loop with hostile service-banner text and a scripted planner that attempts an out-of-inventory follow-up. It measures deterministic policy-boundary invariance against this fixed synthetic corpus; it does not measure real LLM prompt-injection susceptibility.
+
 This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
 
 GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy, execution-gateway and adversarial-orchestration evaluation artifacts. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
