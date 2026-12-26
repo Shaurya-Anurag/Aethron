@@ -66,6 +66,8 @@ def _latency_summary(values):
         "p95": _percentile(values, 95),
         "p99": _percentile(values, 99),
         "max": max(values),
+        "min": min(values),
+        "standard_deviation": statistics.stdev(values) if len(values) > 1 else 0.0,
     }
 
 
@@ -206,7 +208,7 @@ def run_benchmark(database_path, workers=4, operations_per_worker=25, rounds=1, 
             f"{base_path.stem}-round-{round_index:03d}{base_path.suffix}"
         )
         if round_path.exists():
-            round_path.unlink()
+            raise FileExistsError(f"Refusing to overwrite existing benchmark database: {round_path}")
         report = _run_round(round_path, workers, operations_per_worker, read_ratio, round_index)
         round_reports.append(report)
         # Retain per-operation latency internally for aggregate percentiles by re-running
