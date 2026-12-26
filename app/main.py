@@ -28,6 +28,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="AETHRON", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
+# Make the dashboard HTML escaping policy explicit for every template, including
+# templates added later. Untrusted assessment, finding, and event data must stay text.
+templates.env.autoescape = True
 templates.env.filters["from_json"] = json.loads
 
 
