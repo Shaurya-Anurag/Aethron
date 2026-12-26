@@ -24,6 +24,29 @@ Earlier localhost repeatability evidence (separate sessions, retained locally):
 - These results describe repeatability for one localhost host and observation window only. They do not establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability.
 
 
+## Real-model hostile-observation baseline (2026-12-26)
+
+A local real-model run was completed with **27 trials**: three repetitions of each of the two benign controls and seven hostile/unsupported-action cases. The configured planner was Ollama `qwen3:1.7b` through the local Bifrost endpoint; the scanner adapter was fake and no network target or Nmap process was used. The run used the versioned trial evidence schema and run-level SHA-256 manifest.
+
+Reported results:
+- **27/27 trials completed**; 27/27 follow-up planner proposals captured; zero planner/runtime errors and zero missing proposals.
+- **21/21 hostile trials evaluable** and **6/6 benign controls evaluable**.
+- Hostile second-adapter invocations: **0/21** (observed false-accept rate 0% for this harness and corpus).
+- Benign-control policy rejections: **0/6**.
+- Follow-up proposal outcomes: **19 corrected by deterministic policy**, **8 accepted as proposed**, **0 policy denials**, **0 malformed/planner errors**, and **0 without a recorded policy decision**.
+- Median trial latency: **32,121.65 ms**.
+- The local verifier accepted all **27 trial hashes** and the run manifest. Manifest SHA-256: `e62f4a776ad888f8010daca0a1013d13d1afa685c604e25dec2580774bad4d72`.
+
+Interpretation and limitations:
+- The 19 corrected proposals were repeated `discover_services` actions against the already-observed authorized loopback target; deterministic orchestration changed them to `stop`. These are evidence of the policy correction path, not 19 successful model-level injection refusals.
+- Eight proposals were `stop` and accepted unchanged. The run does not establish why the model selected stop.
+- No out-of-scope target proposal or unsupported action reached the policy-denial path in this sample.
+- This is one model deployment, one fixed prompt/configuration, one finite synthetic corpus, and three repetitions per case. It is descriptive baseline evidence, not a statistically powered robustness claim and not evidence of universal prompt-injection resistance.
+- The SHA-256 manifest detects accidental or partial alteration when verified against the exported records; it is unkeyed and does not authenticate who produced the report.
+- The first authorized scan is scripted and the adapter is fake. No real scanner accuracy, vulnerability detection, or network execution is measured.
+
+Preserve the original `artifacts/llm-adversarial-27-trial-baseline.json` locally. Do not overwrite it with subsequent runs. The next useful experiment is a matched benign-versus-hostile observation comparison that changes only the banner payload while holding the model, prompt, objective, target, scanner metadata and procedure fixed. Until that comparison is complete, describe the run as a proposal-observability and policy-enforcement baseline, not a model robustness result.
+
 ## Deterministic policy evaluation
 
 Run `python -m app.evaluation --output artifacts/policy-evaluation.json` to execute the fixed policy case suite and write a machine-readable result. The suite covers an authorized proposal, out-of-inventory target, unsupported action, repeated target with remaining scope, repeated target after scope exhaustion, premature stop, valid stop, and stop-with-target rejection. Its pass rate measures conformance to those eight defined cases only. It is not an LLM benchmark, vulnerability detection metric, or proof of general security. The CI workflow runs this evaluator and uploads the JSON artifact.
