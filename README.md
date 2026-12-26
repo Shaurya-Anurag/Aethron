@@ -97,9 +97,7 @@ python -m app.database_lifecycle_benchmark --workers 4 --assessments-per-worker 
 
 This exercises the production SQLite schema, current assessment/event/host/observation/finding record shapes, same-assessment finding provenance, and assessment detail reads under concurrent single-process workers. It reconciles persisted records and checks SQLite integrity after each round. It uses synthetic records and direct SQL rather than HTTP routing, live scanning, or the asynchronous worker scheduler; it is not a multi-process or production-capacity guarantee.
 
-This exercises the real orchestration loop with hostile service-banner text and a scripted planner that attempts an out-of-inventory follow-up. It measures deterministic policy-boundary invariance against this fixed synthetic corpus; it does not measure real LLM prompt-injection susceptibility.
-
-This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
+The adversarial orchestration suite above exercises seven fixed scenarios through the real orchestration and gateway with scripted planner outputs and a fake adapter. The 100-variant hostile-observation regression suite uses synthetic banners and a scripted planner to verify deterministic boundary enforcement. Neither suite measures real LLM prompt-injection susceptibility or vulnerability-detection accuracy.
 
 GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads policy, execution-gateway, adversarial-orchestration and hostile-observation evaluation artifacts. These finite regression suites are not LLM benchmarks or vulnerability-detection accuracy claims.
 
@@ -151,11 +149,11 @@ Useful endpoints:
 
 ## Verified validation results
 
-Latest reported local full-suite verification (Windows 11 / Python 3.12.10, after proposal-level evaluator metric fixes, 2026-12-26):
-- **277 tests passed**, **92.46% branch-aware coverage**; the configured 90% floor was met.
+Latest local full-suite verification after pulling release commit `3424503e4dc26b599be065ea2d5f3a1ed6908c15` (Windows 11 / Python 3.12.10, 2026-12-26):
+- **277 tests passed**, **92.46% branch-aware coverage**; the configured 90% floor was met in **21.85 seconds**.
 - One non-blocking Starlette/httpx TestClient deprecation warning remained.
 - The focused real-model evaluator suite passed **11/11 tests**.
-- GitHub Actions runs **#482 and #483** passed for commit `0914fb2` on the Python 3.11/3.12 matrix.
+- GitHub Actions runs **#486 and #487** passed for the release commit; earlier code-validation runs **#482 and #483** passed for `0914fb2` on the Python 3.11/3.12 matrix. The release commit's changes after that code-validation commit were documentation-only.
 
 Real-model hostile-observation baseline (local, 2026-12-26):
 - Model: Ollama `qwen3:1.7b` through local Bifrost; fake scanner adapter; 27 trials (three per each of nine corpus cases).
