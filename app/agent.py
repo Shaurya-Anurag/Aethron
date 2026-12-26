@@ -206,6 +206,13 @@ async def run_assessment(assessment: dict, emit):
             json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
         )
         result = await execute_discovery(proposal.target, scope, adapter=discover)
+        # Bind every accepted observation to the exact authorized action that
+        # produced it. A faulty or compromised adapter must not be able to
+        # claim that a different in-scope target was inspected.
+        if not isinstance(result, dict) or result.get("address") != proposal.target:
+            raise ValueError(
+                "Scanner result identity did not match the requested target."
+            )
         observations.append(result)
         await emit(
             "tool",
