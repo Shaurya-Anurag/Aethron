@@ -4,25 +4,28 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-Latest reported local full-suite verification on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `5ec5721` (2026-12-26):
-- Full suite: **259 passed**, **95.09% branch-aware coverage**; configured minimum is 90%.
+Latest local full-suite verification after pulling the release commit, on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, release commit `3424503e4dc26b599be065ea2d5f3a1ed6908c15` (2026-12-26):
+- Full suite: **277 passed**, **92.46% branch-aware coverage**; configured minimum is 90%.
+- Runtime: **21.85 seconds**.
 - One non-blocking Starlette/httpx TestClient deprecation warning remained.
-- This local result predates subsequent benchmark commits and is not evidence that the current branch head was tested locally. Refresh this baseline only after a current local run or matching CI evidence.
+- The working tree was clean after removing the untracked test-output file.
 
-Latest GitHub Actions verification on commit `7a69f7f4c8bb37369b65aaa24324ffc2ee42eeeb` (2026-12-26):
-- CI run **#401** passed on Python **3.11** and **3.12**.
-- Both matrix jobs: **268 tests passed**, **92.83% branch-aware coverage**; the configured 90% floor was enforced.
-- The Python 3.12 lifecycle benchmark completed **120/120** synthetic assessment lifecycles across three independent rounds. Reconciled records: **120 assessments, 360 events, 120 hosts, 240 immutable service observations and 120 findings**.
+GitHub Actions verification:
+- Runs **#486 and #487** completed successfully for release commit `3424503e4dc26b599be065ea2d5f3a1ed6908c15`.
+- Earlier code-validation runs **#482 and #483** passed for `0914fb2` on the Python 3.11/3.12 matrix. The subsequent `3424503` changes were documentation-only.
+
+Earlier CI lifecycle benchmark evidence (commit `7a69f7f4c8bb37369b65aaa24324ffc2ee42eeeb`, run **#401**, 2026-12-26):
+- Python 3.11 and 3.12 matrix passed; both jobs reported **268 tests passed** and **92.83% branch-aware coverage**.
+- The lifecycle benchmark completed **120/120** synthetic assessment lifecycles across three independent rounds. Reconciled records: **120 assessments, 360 events, 120 hosts, 240 immutable service observations and 120 findings**.
 - Each round passed SQLite `PRAGMA integrity_check` with `ok` and had zero `PRAGMA foreign_key_check` violations.
-- Aggregate measured throughput was **56.30 completed lifecycles/second** over **2.13 seconds** of summed round wall time. This is a synthetic single-process threaded persistence result, not production capacity or a multi-process result.
-- The raw lifecycle benchmark artifact is retained by GitHub Actions for this run. The result is specific to the CI runner, Python/SQLite build, workload and commit.
+- Python 3.12 CI throughput was **56.30 completed synthetic lifecycles/second** over **2.13 seconds** of summed round wall time. This is not production capacity or a multi-process result.
+- The raw lifecycle benchmark artifact was retained by GitHub Actions. The result is specific to the CI runner, Python/SQLite build, workload and commit.
 
 Earlier localhost repeatability evidence (separate sessions, retained locally):
 - Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
 - A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
 - Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
 - These results describe repeatability for one localhost host and observation window only. They do not establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability.
-
 
 ## Real-model hostile-observation baseline (2026-12-26)
 
