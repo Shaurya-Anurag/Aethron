@@ -82,3 +82,11 @@ These are proposed gates:
 ## Research extension status
 
 The `research/security-evaluation-v1` branch introduces a research evaluation plan, versioned threat-case taxonomy, and structured allow-decision events. It also tightens the planner proposal model to reject unknown fields and bound action, target and rationale lengths. These are implementation changes, not yet measured results. The adversarial scenario taxonomy is currently a protocol scaffold: do not report adversarial robustness, architecture-comparison results, prompt-injection resistance, tool-output manipulation resistance, or benchmark completion until boundary-specific tests and raw CI artifacts exist. The policy event records allow decisions only; structured deny records remain outstanding. SQLite events remain mutable by a privileged database operator.
+
+## Deterministic adversarial orchestration evaluation
+
+Run `python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json` to exercise the real `run_assessment` orchestration and execution gateway with scripted planner outputs and an injected fake adapter. The fixed scenarios cover authorized inventory completion, out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stop, repeated targets, and scanner-result identity spoofing.
+
+The artifact records a versioned scenario digest, case-level expected/observed outcomes, adapter invocations, persistence attempts, policy denial events, false accepts and false rejections. The fake adapter performs no network or subprocess operations. CI runs this suite and uploads its JSON artifact.
+
+Interpretation is deliberately narrow: this is deterministic integration evidence for the seven defined scenarios. It does not test semantic prompt-injection resistance, real LLM behavior, Nmap correctness, vulnerability-detection accuracy, or general security. Report the scenario count, commit, environment and raw artifact with any result; do not present a 100% case-conformance rate as a universal security guarantee.
