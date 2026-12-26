@@ -142,3 +142,55 @@ def test_report_accepts_latest_matching_terminal_event_and_preserves_event_order
     activity = report.split("## Activity record", 1)[1]
     assert activity.index("Execution queued") < activity.index("Discovery complete")
     assert activity.index("Discovery complete") < activity.index("Assessment completed")
+
+
+
+def test_report_escapes_markdown_injection_in_untrusted_metadata():
+    assessment = {
+        "name": "# forged heading",
+        "status": "complete",
+        "id": "markdown-injection",
+        "objective": "# injected section\n<script>alert(1)</script>",
+        "scope_text": "127.0.0.1",
+    }
+    events = [{
+        "kind": "system",
+        "title": "### forged event",
+        "at": "2026-12-26T00:00:00Z",
+        "detail": "[click](javascript:alert(1))",
+    }]
+    report = build_report(assessment, [], [], events)
+
+    assert r"\# forged heading" in report
+    assert r"\# injected section" in report
+    assert r"\<script\>" in report
+    assert r"\### forged event" in report
+    assert r"\[click\]" in report
+    assert "[click](javascript:" not in report
+
+
+def test_report_fences_evidence_that_contains_markdown_code_closers():
+    assessment = {
+        "name": "Fence test",
+        "status": "complete",
+        "id": "fence-test",
+        "objective": "Check code fence integrity",
+        "scope_text": "127.0.0.1\n```\n# forged scope heading",
+    }
+    finding = {
+        "id": "fence-1",
+        "title": "Fence breakout",
+        "severity": "high",
+        "host": "127.0.0.1",
+        "service": "TCP/80",
+        "confidence": "high",
+        "status": "needs_validation",
+        "evidence": "Observed\n```\n# forged evidence heading\n<script>alert(1)</script>",
+        "remediation": "Review safely.",
+    }
+    report = build_report(assessment, [], [finding], [])
+
+    assert "````text" in report
+    assert "# forged scope heading" in report
+    assert "# forged evidence heading" in report
+    assert "Observed\n```\n# forged evidence heading" in report
