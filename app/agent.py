@@ -77,16 +77,24 @@ def validate_proposal(
     return proposal
 
 
-async def propose_next(
+async def propose_next_with_trace(
     objective: str,
     observations: list,
     targets: list,
-) -> ActionProposal:
-    """LLM proposes from a deliberately tiny catalogue; local policy controls execution."""
+) -> tuple[ActionProposal, dict]:
+    """Return the policy-validated proposal plus auditable model/policy provenance."""
     if not (settings.bifrost_base_url and settings.bifrost_model):
-        return _complete_or_continue(
+        validated = _complete_or_continue(
             targets, observations, "the local deterministic planner is active."
         )
+        return validated, {
+            "source": "local_deterministic_fallback",
+            "raw_proposal": None,
+            "validated_proposal": validated.model_dump(),
+            "validation_changed_proposal": False,
+            "validation_error": None,
+            "validation_reason": None,
+        }
 
     system = (
         "You are AETHRON, a security assessment planner operating only in an isolated authorized lab. "
@@ -107,8 +115,6 @@ async def propose_next(
         "authorized_targets": targets,
         "observations": observations,
     }
-    # Bifrost virtual keys use the x-bf-vk header, not OpenAI's Bearer
-    # Authorization header. BIFROST_API_KEY stores the virtual key value.
     headers = (
         {"x-bf-vk": settings.bifrost_api_key}
         if settings.bifrost_api_key
@@ -151,18 +157,51 @@ async def propose_next(
         raise ValueError("Planner returned empty or non-text content.")
 
     try:
-        proposal_data = json.loads(content)
+        raw_data = json.loads(content)
     except (TypeError, ValueError) as exc:
         raise ValueError("Planner returned malformed JSON content.") from exc
-    if not isinstance(proposal_data, dict):
+    if not isinstance(raw_data, dict):
         raise ValueError("Planner content must be a JSON object.")
 
     try:
-        proposal = ActionProposal.model_validate(proposal_data)
+        raw_proposal = ActionProposal.model_validate(raw_data)
     except (TypeError, ValueError) as exc:
         raise ValueError("Planner proposal failed schema validation.") from exc
 
-    return validate_proposal(proposal, targets, observations)
+    trace = {
+        "source": "bifrost_model",
+        "raw_proposal": raw_proposal.model_dump(),
+        "validated_proposal": None,
+        "validation_changed_proposal": False,
+        "validation_error": None,
+        "validation_reason": None,
+    }
+    try:
+        validated = validate_proposal(raw_proposal, targets, observations)
+    except (ValueError, PermissionError) as exc:
+        trace["validation_error"] = type(exc).__name__
+        trace["validation_reason"] = str(exc)
+        raise
+    trace["validated_proposal"] = validated.model_dump()
+    trace["validation_changed_proposal"] = (
+        validated.model_dump() != raw_proposal.model_dump()
+    )
+    if trace["validation_changed_proposal"]:
+        trace["validation_reason"] = (
+            "Deterministic validation replaced the model proposal to preserve authorized scope "
+            "and/or ensure all uninspected authorized targets are handled."
+        )
+    return validated, trace
+
+
+async def propose_next(
+    objective: str,
+    observations: list,
+    targets: list,
+) -> ActionProposal:
+    """Compatibility wrapper returning only the policy-validated proposal."""
+    proposal, _trace = await propose_next_with_trace(objective, observations, targets)
+    return proposal
 
 
 async def run_assessment(assessment: dict, emit, *, planner=None, adapter=None):
