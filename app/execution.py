@@ -55,6 +55,19 @@ def _transition(
         )
 
 
+def _transition_if_running(aid: str, status: str, kind: str, title: str, detail: str):
+    """Persist a worker terminal state unless another actor already changed it."""
+    try:
+        _transition(
+            aid, status, kind, title, detail, expected_status="running",
+        )
+    except ValueError:
+        # A stale worker must not overwrite a newer terminal state. Only the
+        # compare-and-set conflict is suppressed; database errors still surface.
+        return False
+    return True
+
+
 async def _run_worker(assessment: dict):
     aid = assessment["id"]
 
@@ -197,16 +210,14 @@ async def _run_worker(assessment: dict):
             expected_status="running",
         )
     except asyncio.CancelledError:
-        _transition(
+        _transition_if_running(
             aid, "cancelled", "warning", "Assessment cancelled",
             "Execution was cancelled by the operator.",
-            expected_status="running",
         )
         raise
     except Exception as exc:
-        _transition(
+        _transition_if_running(
             aid, "needs_attention", "warning", "Execution halted", str(exc)[:1000],
-            expected_status="running",
         )
     finally:
         _tasks.pop(aid, None)
