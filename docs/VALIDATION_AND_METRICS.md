@@ -4,21 +4,20 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-Latest GitHub Actions run on code commit `a59c061` (2026-12-12), workflow run 68:
-- Python 3.11.18: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.60 seconds**.
-- Python 3.12.16: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.02 seconds**.
-- The eight-case deterministic policy evaluation passed **8/8** on both Python versions. This is fixed-case policy conformance, not an LLM performance or security-effectiveness benchmark.
-- `pip-audit -r requirements.txt` passed on both matrix jobs.
-- Application, scripts and tests compiled successfully on both matrix jobs.
-- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
-- Local Windows 11 / Python 3.12.10 run: **119 passed**, **94.69% branch-aware coverage**, and **8/8** policy cases passed (including rejection of all three defined invalid proposals).
-- Five sequential loopback live assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
-- A subsequent controlled smoke session against a server launched with the project's virtual-environment interpreter completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
-- Across the two localhost sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
-- The five services observed were IIS (TCP/80), MSRPC (TCP/135), Microsoft-DS (TCP/445), Uvicorn (TCP/8000), and Vertamedia fasthttp (TCP/8080).
-- One separate informational finding was reviewed as an accurate service observation, not a vulnerability. No vulnerability-detection claim is supported by these runs.
+Latest local verification on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
+- Full suite: **239 passed**, **95.56% branch-aware coverage**; configured minimum is 90%.
+- Focused request-model, API and planner suite: **49 passed**.
+- Assessment creation, finding creation and finding decision models reject undeclared fields. Planner action proposals also reject extra fields.
+- GitHub Actions run **#312** completed successfully on Python 3.11 and 3.12. Both matrix jobs passed compile, dependency audit, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
+- CI uploaded policy-evaluation, adversarial-orchestration, hostile-observation and execution-benchmark artifacts. The artifacts are associated with commit `bf53bf8ef2197a5bf3250b78737a80a9911b7da7` and retained by GitHub Actions.
+- One non-blocking Starlette/httpx TestClient deprecation warning remains in the local run.
 
-The five-run session's original server interpreter/checkout provenance was not independently established at the time. The later two-run smoke session was performed after launching the server directly through the repository's `.venv/Scripts/python.exe`; runtime output confirmed the executable, prefix and Uvicorn import path. Treat the two sessions as separate evidence sets. The combined seven runs are descriptive repeatability evidence for this host and observation window, not a formal reliability or accuracy benchmark.
+Earlier localhost repeatability evidence (separate sessions, retained locally):
+- Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
+- A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
+- Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
+- These results describe repeatability for one localhost host and observation window only. They do not establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability.
+
 
 ## Deterministic policy evaluation
 
