@@ -4,13 +4,10 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-Latest local verification on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
-- Full suite: **239 passed**, **95.56% branch-aware coverage**; configured minimum is 90%.
-- Focused request-model, API and planner suite: **49 passed**.
-- Assessment creation, finding creation and finding decision models reject undeclared fields. Planner action proposals also reject extra fields.
-- GitHub Actions run **#312** completed successfully on Python 3.11 and 3.12. Both matrix jobs passed compile, dependency audit, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
-- CI uploaded policy-evaluation, adversarial-orchestration, hostile-observation and execution-benchmark artifacts. The artifacts are associated with commit `bf53bf8ef2197a5bf3250b78737a80a9911b7da7` and retained by GitHub Actions.
-- One non-blocking Starlette/httpx TestClient deprecation warning remains in the local run.
+Latest reported local full-suite verification on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `5ec5721` (2026-12-26):
+- Full suite: **259 passed**, **95.09% branch-aware coverage**; configured minimum is 90%.
+- One non-blocking Starlette/httpx TestClient deprecation warning remained.
+- This local result predates subsequent benchmark commits and is not evidence that the current branch head was tested locally. Refresh this baseline only after a current local run or matching CI evidence.
 
 Earlier localhost repeatability evidence (separate sessions, retained locally):
 - Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
@@ -61,6 +58,20 @@ python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds
 Each round uses a distinct database file and a simultaneous worker start. The report retains expected and successful operation counts, persisted-write reconciliation, read/write latency distributions, throughput, SQLite journal mode and busy timeout. Existing database paths are never overwritten. Aggregate round-median summaries describe between-round variability; they are not pooled per-operation percentiles. Compare write-only and mixed workloads separately. CI runs both five-round workloads and uploads their raw JSON artifacts.
 
 Interpretation remains limited to synthetic `SELECT COUNT(*)` and `INSERT` operations in a single process on the CI runner or local machine. Do not infer production capacity, multi-process behavior, or superiority over another database from these measurements. Repeat on a documented target environment before making performance claims.
+
+## Representative assessment-lifecycle persistence benchmark
+
+Run:
+
+```bash
+python -m app.database_lifecycle_benchmark --workers 4 --assessments-per-worker 10 --rounds 3 --output artifacts/database-lifecycle-benchmark.json
+```
+
+Each worker repeatedly creates a synthetic assessment, records its creation event, transitions it to running, persists one host and two immutable service observations, creates a finding linked to one same-assessment observation, transitions the assessment to complete, and reads the assessment detail. These operations use the production SQLite schema, the application's record shapes, and the current transaction boundaries used by the API and worker persistence code. The benchmark uses direct SQL and synthetic data; it does not invoke HTTP routing, Nmap, an LLM, or the asynchronous worker scheduler.
+
+Every round reconciles persisted assessment, event, host, observation and finding counts against the number of completed lifecycles, runs SQLite `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, and records per-stage latency. A mismatch or integrity failure fails the benchmark. CI runs three rounds with four workers and ten assessments per worker (120 expected lifecycles across three independent databases).
+
+Interpretation: this is a representative single-process threaded persistence workload, not an end-to-end application throughput benchmark, multi-process test, production capacity estimate, or proof of distributed-worker safety. The worker scheduler is intentionally process-local. Preserve the raw artifact and report the commit, environment, configuration and denominators with any result.
 
 ## Benchmark protocol
 
