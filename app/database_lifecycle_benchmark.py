@@ -96,10 +96,10 @@ def _run_round(path, workers, assessments_per_worker, round_index):
                 try:
                     stages = [
                         ("create", lambda: _create_assessment(aid, created)),
-                        ("transition_running", lambda: _transition(aid, "running", "Execution queued")),
+                        ("transition_running", lambda: _transition(aid, "ready", "running", "Execution queued")),
                         ("persist_inventory", lambda: _persist_inventory(aid, host, services, observation_ids)),
                         ("create_finding", lambda: _create_finding(aid, host, observation_ids[0])),
-                        ("complete", lambda: _transition(aid, "complete", "Assessment completed")),
+                        ("complete", lambda: _transition(aid, "running", "complete", "Assessment completed")),
                         ("read_detail", lambda: _read_detail(aid)),
                     ]
                     for stage, operation in stages:
@@ -189,9 +189,14 @@ def _create_assessment(aid, created):
         )
 
 
-def _transition(aid, status, title):
+def _transition(aid, expected_status, status, title):
     with database.connect() as db:
-        db.execute("UPDATE assessments SET status=?,updated_at=? WHERE id=?", (status, _now(), aid))
+        cursor = db.execute(
+            "UPDATE assessments SET status=?,updated_at=? WHERE id=? AND status=?",
+            (status, _now(), aid, expected_status),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError("Lifecycle benchmark compare-and-set transition failed.")
         db.execute(
             "INSERT INTO events(assessment_id,at,kind,title,detail) VALUES(?,?,?,?,?)",
             (aid, _now(), "system", title, "Synthetic lifecycle benchmark transition."),
