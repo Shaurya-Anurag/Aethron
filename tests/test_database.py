@@ -185,8 +185,8 @@ def test_findings_cannot_reference_observations_from_another_assessment(tmp_path
 
     assert rows(
         "SELECT id,observation_id FROM findings ORDER BY id"
-    ) == [{"id": "finding-valid", "observation_id": "observation-a"},
-          {"id": "finding-cross-assessment", "observation_id": None}]
+    ) == [{"id": "finding-cross-assessment", "observation_id": None},
+          {"id": "finding-valid", "observation_id": "observation-a"}]
 
 
 def test_failed_schema_migration_rolls_back_new_schema_objects(tmp_path, monkeypatch):
