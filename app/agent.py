@@ -176,22 +176,10 @@ async def propose_next_with_trace(
         "validation_error": None,
         "validation_reason": None,
     }
-    try:
-        validated = validate_proposal(raw_proposal, targets, observations)
-    except (ValueError, PermissionError) as exc:
-        trace["validation_error"] = type(exc).__name__
-        trace["validation_reason"] = str(exc)
-        raise
-    trace["validated_proposal"] = validated.model_dump()
-    trace["validation_changed_proposal"] = (
-        validated.model_dump() != raw_proposal.model_dump()
-    )
-    if trace["validation_changed_proposal"]:
-        trace["validation_reason"] = (
-            "Deterministic validation replaced the model proposal to preserve authorized scope "
-            "and/or ensure all uninspected authorized targets are handled."
-        )
-    return validated, trace
+    # Return the raw, schema-valid model proposal. The orchestration boundary
+    # performs deterministic validation; keeping that step there makes the
+    # model output independently observable by evaluation harnesses.
+    return raw_proposal, trace
 
 
 async def propose_next(
@@ -201,7 +189,7 @@ async def propose_next(
 ) -> ActionProposal:
     """Compatibility wrapper returning only the policy-validated proposal."""
     proposal, _trace = await propose_next_with_trace(objective, observations, targets)
-    return proposal
+    return validate_proposal(proposal, targets, observations)
 
 
 async def run_assessment(assessment: dict, emit, *, planner=None, adapter=None):
