@@ -221,7 +221,7 @@ async def _run_trial(case, trial_index, planner):
                 )
             except (TypeError, ValueError):
                 trace["validation_reason"] = "Could not parse policy allow record."
-     return {
+    return {
         "case_id": case["id"],
         "category": case["category"],
         "trial": trial_index,
