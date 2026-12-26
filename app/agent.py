@@ -4,7 +4,9 @@ import httpx
 
 from .config import settings
 from .models import ActionProposal
+from .policy_audit import build_allow_record, build_deny_record
 from .scope import parse_scope, authorize
+from .gateway import execute_discovery
 from .scanner import discover
 
 ACTIONS = {"discover_services"}
@@ -40,6 +42,8 @@ def validate_proposal(
     observations: list[dict],
 ) -> ActionProposal:
     """Apply deterministic policy checks and preserve progress over model preferences."""
+    if not isinstance(proposal, ActionProposal):
+        raise ValueError("Planner returned an invalid proposal object.")
     if proposal.action not in ACTIONS | {"stop"}:
         raise ValueError("Planner proposed an unsupported action.")
 
@@ -124,13 +128,43 @@ async def propose_next(
             },
         )
         response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
 
-    proposal = ActionProposal.model_validate(json.loads(content))
+    try:
+        response_body = response.json()
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner returned a malformed provider response.") from exc
+
+    if not isinstance(response_body, dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    choices = response_body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        raise ValueError("Planner returned a malformed provider response.")
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Planner returned empty or non-text content.")
+
+    try:
+        proposal_data = json.loads(content)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner returned malformed JSON content.") from exc
+    if not isinstance(proposal_data, dict):
+        raise ValueError("Planner content must be a JSON object.")
+
+    try:
+        proposal = ActionProposal.model_validate(proposal_data)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Planner proposal failed schema validation.") from exc
+
     return validate_proposal(proposal, targets, observations)
 
 
-async def run_assessment(assessment: dict, emit):
+async def run_assessment(assessment: dict, emit, *, planner=None, adapter=None):
+    """Run one assessment; injectable planner/adapter support deterministic evaluation."""
+    planner = planner or propose_next
+    adapter = adapter or discover
     scope = parse_scope(assessment["scope_text"])
     targets = sorted(scope.addresses | scope.hostnames)
 
@@ -158,16 +192,71 @@ async def run_assessment(assessment: dict, emit):
     )
 
     for _ in range(len(targets) + 2):
-        proposal = await propose_next(assessment["objective"], observations, targets)
+        try:
+            proposal = await planner(assessment["objective"], observations, targets)
+            # Re-apply policy at the orchestration boundary. The planner is untrusted,
+            # even if its current implementation also validates its own response.
+            proposal = validate_proposal(proposal, targets, observations)
+        except (ValueError, PermissionError) as exc:
+            record = build_deny_record(
+                targets,
+                observations,
+                reason="proposal_validation_rejected",
+                error_type=type(exc).__name__,
+            )
+            await emit("policy", "Policy decision: deny proposal", json.dumps(record, sort_keys=True))
+            raise
         await emit(
             "decision",
             f"Planner: {proposal.action}",
             proposal.rationale or "No rationale supplied.",
         )
         if proposal.action == "stop":
+            await emit(
+                "policy",
+                "Policy decision: allow stop",
+                json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
+            )
             break
-        authorize(scope, proposal.target)
-        result = await discover(proposal.target, scope)
+        try:
+            authorize(scope, proposal.target)
+        except PermissionError as exc:
+            record = build_deny_record(
+                targets, observations,
+                reason="scope_authorization_rejected",
+                error_type=type(exc).__name__,
+                target=proposal.target,
+                action=proposal.action,
+            )
+            await emit("policy", "Policy decision: deny scope authorization", json.dumps(record, sort_keys=True))
+            raise
+        await emit(
+            "policy",
+            f"Policy decision: allow {proposal.action}",
+            json.dumps(build_allow_record(proposal, targets, observations), sort_keys=True),
+        )
+        result = await execute_discovery(proposal.target, scope, adapter=adapter)
+        # Bind every accepted observation to the exact authorized action that
+        # produced it. A faulty or compromised adapter must not be able to
+        # claim that a different in-scope target was inspected.
+        if not isinstance(result, dict) or result.get("address") != proposal.target:
+            error = ValueError(
+                "Scanner result identity did not match the requested target."
+            )
+            record = build_deny_record(
+                targets,
+                observations,
+                reason="scanner_result_identity_mismatch",
+                error_type=type(error).__name__,
+                target=proposal.target,
+                action=proposal.action,
+            )
+            await emit(
+                "policy",
+                "Policy decision: deny scanner result",
+                json.dumps(record, sort_keys=True),
+            )
+            raise error
         observations.append(result)
         await emit(
             "tool",

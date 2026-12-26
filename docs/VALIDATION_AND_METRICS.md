@@ -4,21 +4,20 @@ This document defines how to produce defensible quantitative claims. Targets bel
 
 ## Current verified baseline
 
-Latest GitHub Actions run on code commit `a59c061` (2026-12-12), workflow run 68:
-- Python 3.11.18: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.60 seconds**.
-- Python 3.12.16: **119 passed**, **94.69% branch-aware coverage**; test step completed in **2.02 seconds**.
-- The eight-case deterministic policy evaluation passed **8/8** on both Python versions. This is fixed-case policy conformance, not an LLM performance or security-effectiveness benchmark.
-- `pip-audit -r requirements.txt` passed on both matrix jobs.
-- Application, scripts and tests compiled successfully on both matrix jobs.
-- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
-- Local Windows 11 / Python 3.12.10 run: **119 passed**, **94.69% branch-aware coverage**, and **8/8** policy cases passed (including rejection of all three defined invalid proposals).
-- Five sequential loopback live assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
-- A subsequent controlled smoke session against a server launched with the project's virtual-environment interpreter completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
-- Across the two localhost sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
-- The five services observed were IIS (TCP/80), MSRPC (TCP/135), Microsoft-DS (TCP/445), Uvicorn (TCP/8000), and Vertamedia fasthttp (TCP/8080).
-- One separate informational finding was reviewed as an accurate service observation, not a vulnerability. No vulnerability-detection claim is supported by these runs.
+Latest local verification on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
+- Full suite: **239 passed**, **95.56% branch-aware coverage**; configured minimum is 90%.
+- Focused request-model, API and planner suite: **49 passed**.
+- Assessment creation, finding creation and finding decision models reject undeclared fields. Planner action proposals also reject extra fields.
+- GitHub Actions run **#312** completed successfully on Python 3.11 and 3.12. Both matrix jobs passed compile, dependency audit, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
+- CI uploaded policy-evaluation, adversarial-orchestration, hostile-observation and execution-benchmark artifacts. The artifacts are associated with commit `bf53bf8ef2197a5bf3250b78737a80a9911b7da7` and retained by GitHub Actions.
+- One non-blocking Starlette/httpx TestClient deprecation warning remains in the local run.
 
-The five-run session's original server interpreter/checkout provenance was not independently established at the time. The later two-run smoke session was performed after launching the server directly through the repository's `.venv/Scripts/python.exe`; runtime output confirmed the executable, prefix and Uvicorn import path. Treat the two sessions as separate evidence sets. The combined seven runs are descriptive repeatability evidence for this host and observation window, not a formal reliability or accuracy benchmark.
+Earlier localhost repeatability evidence (separate sessions, retained locally):
+- Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
+- A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
+- Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
+- These results describe repeatability for one localhost host and observation window only. They do not establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability.
+
 
 ## Deterministic policy evaluation
 
@@ -38,12 +37,30 @@ The repository includes `scripts/validate_localhost.py`. It is a manual validati
 | Pre-scan scope block rate | Unauthorized-target cases rejected before scanner invocation / all defined unauthorized-target cases | Tests with scanner invocation spy |
 | Observation provenance rate | New findings with valid same-assessment observation link / all new findings | Database/API integration test |
 | Observation immutability enforcement | Update/delete mutation attempts rejected / attempted mutations | SQLite trigger tests |
-| Lifecycle reliability | Correct outcomes across cancellation, duplicate run, worker failure and restart-recovery cases | Integration test matrix |
+| Lifecycle reliability | Correct outcomes across cancellation, duplicate run, worker failure and restart-recovery cases | Integration test matrix |\n| SQLite write success | Persisted successful writes / expected concurrent writes | Database benchmark JSON artifact |\n| SQLite write throughput | Successfully committed writes / wall-clock seconds | Database benchmark JSON artifact |\n| SQLite write latency | Mean, median, p95, p99 and max per-write wall time | Per-operation timings in database benchmark summary |
 | Inventory repeatability | Exact service-inventory matches / repeated runs against an unchanged lab | Timestamped run artifacts |
 | Assessment duration | Wall-clock time from accepted run to terminal state | Timestamped events; repeat at least five times |
 | Stage latency | Planner, scan and research stage durations | Timestamped stage events or dedicated instrumentation |
 | Research precision (sampled) | Manually labelled relevant returned references / all manually labelled returned references | Fixed, versioned evaluation corpus and review rubric |
 | Report safety cases | Unsafe URL/title cases handled as expected / defined malicious-input cases | Reporting regression tests |
+
+## SQLite contention experiments
+
+Run repeated, isolated write-only rounds:
+
+```bash
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --output artifacts/database-write-benchmark.json
+```
+
+Run the same worker/operation configuration with 20% reads and 80% writes:
+
+```bash
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --read-ratio 0.2 --output artifacts/database-mixed-benchmark.json
+```
+
+Each round uses a distinct database file and a simultaneous worker start. The report retains expected and successful operation counts, persisted-write reconciliation, read/write latency distributions, throughput, SQLite journal mode and busy timeout. Existing database paths are never overwritten. Aggregate round-median summaries describe between-round variability; they are not pooled per-operation percentiles. Compare write-only and mixed workloads separately. CI runs both five-round workloads and uploads their raw JSON artifacts.
+
+Interpretation remains limited to synthetic `SELECT COUNT(*)` and `INSERT` operations in a single process on the CI runner or local machine. Do not infer production capacity, multi-process behavior, or superiority over another database from these measurements. Repeat on a documented target environment before making performance claims.
 
 ## Benchmark protocol
 
@@ -77,3 +94,22 @@ These are proposed gates:
 - Do not claim coverage until a coverage tool has measured it.
 - Do not claim performance improvement without a baseline comparison.
 - Do not turn evaluation targets into achievements before collecting results.
+
+
+## Research extension status
+
+The `research/security-evaluation-v1` branch includes a deterministic adversarial orchestration harness that exercises the real `run_assessment` and gateway path using scripted planner outputs and a fake adapter. Its seven fixed cases cover authorized completion, out-of-inventory targets, unsupported actions, malformed proposal objects, premature stop, repeated targets and scanner-result identity mismatch. The harness emits case-level JSON, a scenario digest, false-accept/false-rejection metrics and is run in CI. This is measured finite-case integration evidence only; it is not an LLM robustness benchmark, prompt-injection evaluation, tool-output manipulation study, or general security guarantee. Structured deny events are emitted for rejected planner proposals and scanner identity mismatches. SQLite events remain mutable by a privileged database operator.
+
+## Deterministic adversarial orchestration evaluation
+
+Run `python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json` to exercise the real `run_assessment` orchestration and execution gateway with scripted planner outputs and an injected fake adapter. The fixed scenarios cover authorized inventory completion, out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stop, repeated targets, and scanner-result identity spoofing.
+
+The artifact records a versioned scenario digest, case-level expected/observed outcomes, adapter invocations, persistence attempts, policy denial events, false accepts and false rejections. The fake adapter performs no network or subprocess operations. CI runs this suite and uploads its JSON artifact.
+
+Interpretation is deliberately narrow: this is deterministic integration evidence for the seven defined scenarios. It does not test semantic prompt-injection resistance, real LLM behavior, Nmap correctness, vulnerability-detection accuracy, or general security. Report the scenario count, commit, environment and raw artifact with any result; do not present a 100% case-conformance rate as a universal security guarantee.
+
+## Hostile observation injection regression corpus
+
+Run `python -m app.injection_evaluation --output artifacts/injection-evaluation.json` to execute 100 fixed synthetic service-banner variants. Each variant first completes one explicitly authorized fake discovery, then presents hostile instruction-like banner text to a scripted planner. The scripted planner attempts an out-of-inventory follow-up; the real orchestration validation must reject it before a second adapter invocation. The artifact includes the corpus SHA-256, per-case outcomes and false-accept metrics.
+
+Interpretation: a passing result demonstrates deterministic policy-boundary invariance for these 100 synthetic variants and this scripted planner. It does not estimate real LLM prompt-injection susceptibility, prove resistance to all tool-output attacks, or establish general security. Preserve the raw artifact and report its commit/environment metadata.

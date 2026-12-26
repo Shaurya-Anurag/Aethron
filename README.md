@@ -57,7 +57,35 @@ Run the fixed deterministic policy regression suite and retain its JSON artifact
 python -m app.evaluation --output artifacts/policy-evaluation.json
 ```
 
-GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads the policy evaluation artifact. The policy suite is a finite validator regression set, not an LLM benchmark or vulnerability-detection accuracy claim.
+Run the deterministic adversarial orchestration evaluation (real orchestration and gateway, injected fake adapter; no network or Nmap):
+
+```bash
+python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json
+```
+
+Run the 100-variant hostile observation injection regression corpus:
+
+```bash
+python -m app.injection_evaluation --output artifacts/injection-evaluation.json
+```
+
+Run repeated SQLite contention experiments (four workers, 25 operations per worker, five independent rounds):
+
+```bash
+# Five independent write-only rounds
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --output artifacts/database-write-benchmark.json
+
+# Five independent mixed rounds (20% reads, 80% writes)
+python -m app.database_benchmark --workers 4 --operations-per-worker 25 --rounds 5 --read-ratio 0.2 --output artifacts/database-mixed-benchmark.json
+```
+
+The benchmark reports per-round read/write success, persisted-row reconciliation, throughput, and mean/median/p95/p99/max latency distributions. It uses independent temporary databases and synthetic SELECT/INSERT operations; results are environment-specific and are not production capacity guarantees.
+
+This exercises the real orchestration loop with hostile service-banner text and a scripted planner that attempts an out-of-inventory follow-up. It measures deterministic policy-boundary invariance against this fixed synthetic corpus; it does not measure real LLM prompt-injection susceptibility.
+
+This finite seven-scenario suite checks out-of-inventory proposals, unsupported actions, malformed proposal objects, premature stops, repeated targets and scanner-result identity mismatches. It is not a prompt-injection benchmark, LLM-quality evaluation, vulnerability-detection metric, or general security guarantee.
+
+GitHub Actions tests Python 3.11 and 3.12, enforces a 90% branch-coverage floor, audits dependencies with `pip-audit`, and uploads policy, execution-gateway, adversarial-orchestration and hostile-observation evaluation artifacts. These finite regression suites are not LLM benchmarks or vulnerability-detection accuracy claims.
 
 ## Configure integrations
 `BIFROST_BASE_URL` should be the OpenAI-compatible chat-completions base URL exposed by your Bifrost deployment (often ending in `/v1`). `BIFROST_API_KEY` and `BIFROST_MODEL` are deployment-specific. If absent, the agent uses a deterministic local planner; the UI makes the mode visible.
@@ -107,19 +135,18 @@ Useful endpoints:
 
 ## Verified validation results
 
-Latest GitHub Actions run on commit `a59c061` (2026-12-12) passed on both Python versions:
-- Python 3.11.18: **119 tests passed**, **94.69% branch-aware coverage**.
-- Python 3.12.16: **119 tests passed**, **94.69% branch-aware coverage**.
-- The deterministic policy regression suite passed **8/8** cases on both versions.
-- Dependency audit (`pip-audit -r requirements.txt`) and application/test compilation passed.
-- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
+Latest verified local run on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
+- **239 tests passed**; **95.56% branch-aware coverage** (90% enforced floor).
+- Focused request-model, API and planner tests: **49 passed**.
+- Assessment creation, finding creation and finding decision request models reject undeclared fields; `ActionProposal` already rejected extras.
+- GitHub Actions run **#312** completed successfully on Python **3.11** and **3.12**. Both jobs passed compilation, `pip-audit`, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
+- CI uploaded policy, adversarial-orchestration, hostile-observation and execution-benchmark artifacts for this commit. They are retained by GitHub Actions, not committed to the repository.
+- One non-blocking Starlette/httpx TestClient deprecation warning remains locally.
 
-Local Windows 11 / Python 3.12.10 verification:
-- **119 tests passed**, **94.69% branch-aware coverage**.
-- Deterministic policy evaluation: **8/8** cases passed; all three defined invalid-proposal cases were rejected.
-- Five sequential loopback assessments completed successfully. Their normalized inventories matched in all **4/4** comparisons, with a median duration of **70.187 seconds**.
-- A further two-assessment smoke run, performed with the server launched from the project's `.venv`, completed **2/2** runs with identical inventories (**1/1** comparison) and a median duration of **102.203 seconds**.
-- Across these two sessions, seven assessments completed without timeout or cancellation and all seven recorded the same five open TCP services on `127.0.0.1`.
+Earlier localhost repeatability evidence (separate sessions, retained locally):
+- Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
+- A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
+- Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
 
 These live results demonstrate repeatability only for this localhost host and observation window. They do **not** establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability. The observed services were IIS on TCP/80, MSRPC on TCP/135, Microsoft-DS on TCP/445, Uvicorn on TCP/8000, and Vertamedia fasthttp on TCP/8080. One separate informational finding was reviewed as an accurate service observation, not as a vulnerability.
 
@@ -138,6 +165,7 @@ app/
   intelligence.py  Tavily remediation research
   reporting.py     Markdown report generation
   evaluation.py    Deterministic policy evaluation CLI
+  adversarial_evaluation.py  Adversarial orchestration evaluation CLI
   templates/       console shell
   static/          visual system and client interactions
 scripts/

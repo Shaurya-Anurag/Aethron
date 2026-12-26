@@ -60,3 +60,8 @@ SQLite is the persistence layer. Immutable service observations have database tr
 ## Deliberate non-goals
 
 No arbitrary shell execution, exploit payloads, credential attacks, persistence, lateral movement, UDP scanning, OS fingerprinting, automatic CIDR expansion, internet-wide scanning, durable distributed queue, or autonomous vulnerability confirmation.
+
+
+## Explicit policy decision records
+
+After deterministic proposal validation, the assessment emits a structured `policy` event separate from the planner's rationale. The record identifies the policy engine version, allow/deny decision, normalized action, target, observed-target count, and SHA-256 digest of the sorted explicit target inventory. This makes the authorization basis inspectable and reproducible. It is an application audit record, not tamper-proof storage: the SQLite event table is not protected against privileged database-file rewriting. Denial events are persisted at the validator boundary before the rejected proposal is raised back to the worker.

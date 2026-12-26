@@ -17,7 +17,7 @@ This threat model covers the current local-first prototype and its implemented a
 
 | Threat | Current mitigation | Residual risk |
 |---|---|---|
-| Malicious or malformed planner output | Narrow action catalogue, schema validation, deterministic target checks; no arbitrary command action | Provider behavior can be unavailable or malformed; policy code needs ongoing testing |
+| Malicious or malformed planner output | Narrow action catalogue, schema validation, deterministic target checks; no arbitrary command action; 100-variant hostile-observation regression corpus confirms the scripted planner cannot expand the inventory | The corpus is synthetic and uses a scripted planner; real-model prompt-injection susceptibility remains unmeasured |
 | Out-of-scope target proposal or explicitly listed public IP | Exact target inventory and authorization before scanner execution; scanner independently restricts literal IP targets to private, loopback or link-local ranges | Operator can enter an overly broad private scope; local/private targets can still be sensitive |
 | Hostname resolution changes or ambiguity | Explicit hostname listing, one DNS resolution, exactly one result, private/loopback/link-local restriction, pinned IP | Local DNS configuration and host trust remain environmental dependencies |
 | Shell/argument injection | create_subprocess_exec, fixed Nmap arguments, no shell and no user-controlled flags | Nmap and its parser remain external attack surface |

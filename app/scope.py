@@ -4,11 +4,19 @@ from dataclasses import dataclass
 
 HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*$")
 
-@dataclass
+@dataclass(frozen=True)
 class Scope:
-    networks: list
-    addresses: set
-    hostnames: set
+    """Immutable authorization snapshot; callers cannot widen scope after parsing."""
+
+    networks: tuple
+    addresses: frozenset
+    hostnames: frozenset
+
+    def __post_init__(self):
+        # Freeze even when a Scope is constructed directly rather than via parse_scope.
+        object.__setattr__(self, "networks", tuple(self.networks))
+        object.__setattr__(self, "addresses", frozenset(self.addresses))
+        object.__setattr__(self, "hostnames", frozenset(self.hostnames))
 
     def allows(self, target: str) -> bool:
         value = target.strip().lower().rstrip('.')
