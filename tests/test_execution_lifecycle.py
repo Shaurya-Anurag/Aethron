@@ -165,3 +165,38 @@ def test_recovery_returns_zero_when_no_runs_are_interrupted(tmp_path, monkeypatc
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "no-recovery.db"))
     init_db()
     assert recover_interrupted_assessments() == 0
+
+
+def test_compare_and_set_transition_rejects_stale_state_without_audit_event(tmp_path, monkeypatch):
+    from app.execution import _transition
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "stale-transition.db"))
+    init_db()
+    _insert_assessment("stale-transition-1")
+
+    with connect() as db:
+        db.execute(
+            "UPDATE assessments SET status='cancelled' WHERE id=?",
+            ("stale-transition-1",),
+        )
+
+    with pytest.raises(ValueError, match="state changed"):
+        _transition(
+            "stale-transition-1",
+            "complete",
+            "system",
+            "Assessment completed",
+            "A stale worker must not overwrite cancellation.",
+            expected_status="running",
+        )
+
+    status = rows(
+        "SELECT status FROM assessments WHERE id=?",
+        ("stale-transition-1",),
+    )[0]["status"]
+    events = rows(
+        "SELECT * FROM events WHERE assessment_id=?",
+        ("stale-transition-1",),
+    )
+    assert status == "cancelled"
+    assert events == []
