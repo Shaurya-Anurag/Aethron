@@ -107,8 +107,10 @@ async def propose_next(
         "authorized_targets": targets,
         "observations": observations,
     }
+    # Bifrost virtual keys use the x-bf-vk header, not OpenAI's Bearer
+    # Authorization header. BIFROST_API_KEY stores the virtual key value.
     headers = (
-        {"Authorization": f"Bearer {settings.bifrost_api_key}"}
+        {"x-bf-vk": settings.bifrost_api_key}
         if settings.bifrost_api_key
         else {}
     )
