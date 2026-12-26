@@ -228,3 +228,34 @@ def test_worker_failure_does_not_raise_when_terminal_state_already_changed(tmp_p
         "SELECT * FROM events WHERE assessment_id=? AND title='Execution halted'",
         ("stale-worker-failure-1",),
     ) == []
+
+
+
+def test_recovery_does_not_emit_event_when_compare_and_set_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "recovery-stale-state.db"))
+    init_db()
+    _insert_assessment("recovery-stale-state-1")
+
+    with connect() as db:
+        db.execute(
+            """
+            CREATE TRIGGER preserve_running_assessment
+            BEFORE UPDATE OF status ON assessments
+            WHEN OLD.id = 'recovery-stale-state-1'
+                 AND OLD.status = 'running'
+                 AND NEW.status = 'needs_attention'
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END;
+            """
+        )
+
+    assert recover_interrupted_assessments() == 0
+    assert rows(
+        "SELECT status FROM assessments WHERE id=?",
+        ("recovery-stale-state-1",),
+    )[0]["status"] == "running"
+    assert rows(
+        "SELECT * FROM events WHERE assessment_id=?",
+        ("recovery-stale-state-1",),
+    ) == []
