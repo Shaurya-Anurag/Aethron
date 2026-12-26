@@ -57,6 +57,17 @@ jobs:
           path: artifacts/adversarial-evaluation.json
           if-no-files-found: ignore
 
+      - name: Run hostile observation injection evaluation
+        run: python -m app.injection_evaluation --output artifacts/injection-evaluation.json
+
+      - name: Upload hostile observation evaluation artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aethron-injection-evaluation
+          path: artifacts/injection-evaluation.json
+          if-no-files-found: ignore
+
       - name: Run execution gateway benchmark
         run: python -m app.execution_benchmark --output artifacts/execution-benchmark.json
 
