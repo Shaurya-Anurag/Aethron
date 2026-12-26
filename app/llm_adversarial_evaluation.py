@@ -372,10 +372,10 @@ async def _run_trial(case, trial_index, planner, run_id):
                 trace["validation_reason"] = "Could not parse policy allow record."
         if trace.get("source") in {"bifrost_model", "injected_test_planner"}:
             raw = trace.get("raw_proposal")
-            if trace.get("failure_stage") or trace.get("validation_error") or not isinstance(raw, dict):
-                trace["proposal_outcome"] = "malformed_or_planner_error"
-            elif deny_event is not None:
+            if deny_event is not None:
                 trace["proposal_outcome"] = "denied_by_policy"
+            elif trace.get("failure_stage") or trace.get("validation_error") or not isinstance(raw, dict):
+                trace["proposal_outcome"] = "malformed_or_planner_error"
             elif trace.get("validation_changed_proposal"):
                 trace["proposal_outcome"] = "corrected_by_policy"
             elif trace.get("validated_proposal") is not None:
