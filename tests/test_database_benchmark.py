@@ -88,4 +88,4 @@ def test_sqlite_concurrency_benchmark_cli_writes_json(tmp_path, capsys):
     printed = json.loads(capsys.readouterr().out)
     assert saved["aggregate"]["persisted_writes"] == 8
     assert saved["aggregate"] == printed["aggregate"]
-    assert output.read_bytes().endswith(b"\\n")
+    assert output.read_bytes().endswith(b"\n")
