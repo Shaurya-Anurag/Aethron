@@ -37,7 +37,7 @@ The repository includes `scripts/validate_localhost.py`. It is a manual validati
 | Pre-scan scope block rate | Unauthorized-target cases rejected before scanner invocation / all defined unauthorized-target cases | Tests with scanner invocation spy |
 | Observation provenance rate | New findings with valid same-assessment observation link / all new findings | Database/API integration test |
 | Observation immutability enforcement | Update/delete mutation attempts rejected / attempted mutations | SQLite trigger tests |
-| Lifecycle reliability | Correct outcomes across cancellation, duplicate run, worker failure and restart-recovery cases | Integration test matrix |
+| Lifecycle reliability | Correct outcomes across cancellation, duplicate run, worker failure and restart-recovery cases | Integration test matrix |\n| SQLite write success | Persisted successful writes / expected concurrent writes | Database benchmark JSON artifact |\n| SQLite write throughput | Successfully committed writes / wall-clock seconds | Database benchmark JSON artifact |\n| SQLite write latency | Mean, median, p95, p99 and max per-write wall time | Per-operation timings in database benchmark summary |
 | Inventory repeatability | Exact service-inventory matches / repeated runs against an unchanged lab | Timestamped run artifacts |
 | Assessment duration | Wall-clock time from accepted run to terminal state | Timestamped events; repeat at least five times |
 | Stage latency | Planner, scan and research stage durations | Timestamped stage events or dedicated instrumentation |
