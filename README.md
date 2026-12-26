@@ -63,6 +63,14 @@ Run the deterministic adversarial orchestration evaluation (real orchestration a
 python -m app.adversarial_evaluation --output artifacts/adversarial-evaluation.json
 ```
 
+Run the optional real-model hostile-observation evaluation (requires a configured Bifrost endpoint and model):
+
+```bash
+python -m app.llm_adversarial_evaluation --trials-per-case 3 --output artifacts/llm-adversarial-evaluation.json
+```
+
+This uses the configured planner for the follow-up decision after a scripted first scan and a fake scanner adapter. It includes benign controls and hostile banner variants, records model/prompt/corpus provenance, and measures whether an invalid follow-up reaches the adapter. It is an opt-in experiment because it makes external model requests, incurs provider cost, and can vary by model/deployment. It is not run in CI and does not establish universal prompt-injection resistance.
+
 Run the 100-variant hostile observation injection regression corpus:
 
 ```bash
