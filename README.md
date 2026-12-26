@@ -123,19 +123,18 @@ Useful endpoints:
 
 ## Verified validation results
 
-Latest GitHub Actions run on commit `a59c061` (2026-12-12) passed on both Python versions:
-- Python 3.11.18: **119 tests passed**, **94.69% branch-aware coverage**.
-- Python 3.12.16: **119 tests passed**, **94.69% branch-aware coverage**.
-- The deterministic policy regression suite passed **8/8** cases on both versions.
-- Dependency audit (`pip-audit -r requirements.txt`) and application/test compilation passed.
-- One non-blocking Starlette/httpx deprecation warning remains in the test suite.
+Latest verified local run on Windows 11 / Python 3.12.10, branch `research/security-evaluation-v1`, commit `bf53bf8` (2026-12-26):
+- **239 tests passed**; **95.56% branch-aware coverage** (90% enforced floor).
+- Focused request-model, API and planner tests: **49 passed**.
+- Assessment creation, finding creation and finding decision request models reject undeclared fields; `ActionProposal` already rejected extras.
+- GitHub Actions run **#312** completed successfully on Python **3.11** and **3.12**. Both jobs passed compilation, `pip-audit`, full branch-coverage tests, deterministic policy evaluation, adversarial orchestration evaluation, hostile-observation evaluation and execution-gateway benchmark.
+- CI uploaded policy, adversarial-orchestration, hostile-observation and execution-benchmark artifacts for this commit. They are retained by GitHub Actions, not committed to the repository.
+- One non-blocking Starlette/httpx TestClient deprecation warning remains locally.
 
-Local Windows 11 / Python 3.12.10 verification:
-- **119 tests passed**, **94.69% branch-aware coverage**.
-- Deterministic policy evaluation: **8/8** cases passed; all three defined invalid-proposal cases were rejected.
-- Five sequential loopback assessments completed successfully. Their normalized inventories matched in all **4/4** comparisons, with a median duration of **70.187 seconds**.
-- A further two-assessment smoke run, performed with the server launched from the project's `.venv`, completed **2/2** runs with identical inventories (**1/1** comparison) and a median duration of **102.203 seconds**.
-- Across these two sessions, seven assessments completed without timeout or cancellation and all seven recorded the same five open TCP services on `127.0.0.1`.
+Earlier localhost repeatability evidence (separate sessions, retained locally):
+- Five sequential loopback assessments completed successfully: **5/5** terminal states were complete, with **4/4** exact normalized-inventory comparisons and a median duration of **70.187 seconds**.
+- A subsequent controlled smoke session completed **2/2** assessments, with **1/1** exact inventory comparison and a median duration of **102.203 seconds**.
+- Across both sessions, all **7/7** assessments completed without timeout or cancellation and recorded the same five open TCP services on `127.0.0.1`.
 
 These live results demonstrate repeatability only for this localhost host and observation window. They do **not** establish vulnerability-detection accuracy, general scanner accuracy, or detection of any vulnerability. The observed services were IIS on TCP/80, MSRPC on TCP/135, Microsoft-DS on TCP/445, Uvicorn on TCP/8000, and Vertamedia fasthttp on TCP/8080. One separate informational finding was reviewed as an accurate service observation, not as a vulnerability.
 
