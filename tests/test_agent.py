@@ -358,3 +358,44 @@ def test_run_assessment_recovers_from_repeated_planner_target(monkeypatch):
     assert [item["address"] for item in result] == calls
     assert any("repeated an already inspected target" in detail
                for kind, title, detail in events if kind == "decision")
+
+@pytest.mark.parametrize(
+    "scanner_result",
+    [
+        {"address": "127.0.0.2", "state": "up", "ports": []},
+        {"state": "up", "ports": []},
+        None,
+    ],
+)
+def test_run_assessment_rejects_scanner_result_not_bound_to_requested_target(
+    monkeypatch, scanner_result
+):
+    scanner_calls = []
+    saved = []
+
+    async def fake_discover(target, scope):
+        scanner_calls.append(target)
+        return scanner_result
+
+    async def emit(kind, title, detail):
+        return None
+
+    async def save_host(result):
+        saved.append(result)
+
+    monkeypatch.setattr(settings, "bifrost_base_url", "")
+    monkeypatch.setattr(settings, "bifrost_model", "")
+    monkeypatch.setattr(agent_module, "discover", fake_discover)
+
+    assessment = {
+        "scope_text": "127.0.0.1\n127.0.0.2",
+        "objective": "Inspect both explicitly authorized lab hosts.",
+        "save_host": save_host,
+    }
+
+    with pytest.raises(ValueError, match="identity did not match the requested target"):
+        asyncio.run(run_assessment(assessment, emit))
+
+    # The mismatched result must not be treated as progress or persisted.
+    assert scanner_calls == ["127.0.0.1"]
+    assert saved == []
