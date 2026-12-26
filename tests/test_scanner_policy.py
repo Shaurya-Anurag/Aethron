@@ -30,9 +30,6 @@ PORTS_XML = b"""<?xml version="1.0"?>
         <state state="closed"/>
         <service name="unknown"/>
       </port>
-      <port protocol="tcp" portid="82">
-        <service name="missing-state"/>
-      </port>
     </ports>
   </host>
 </nmaprun>"""
@@ -437,3 +434,69 @@ def test_scanner_accepts_only_the_configured_lab_ipv4_ranges(monkeypatch, target
     result = asyncio.run(discover(target, parse_scope(target)))
 
     assert result == {"address": target, "state": "unknown", "ports": []}
+
+
+@pytest.mark.parametrize(
+    "xml",
+    [
+        b"<!DOCTYPE nmaprun [<!ENTITY x \"expanded\">]><nmaprun/>",
+        b"<!DOCTYPE nmaprun SYSTEM \"file:///etc/passwd\"><nmaprun/>",
+        b"<!ENTITY x \"value\"><nmaprun/>",
+    ],
+)
+def test_scanner_rejects_dtd_and_entity_declarations(xml):
+    from app.scanner import parse_nmap_xml
+
+    with pytest.raises(ScannerError, match="DTD or entity declarations"):
+        parse_nmap_xml(xml, "127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    ("portid", "message"),
+    [
+        ("+80", "invalid port number"),
+        (" 80", "invalid port number"),
+        ("８０", "invalid port number"),
+        ("0", "valid range"),
+        ("65536", "valid range"),
+    ],
+)
+def test_scanner_rejects_noncanonical_or_out_of_range_port_ids(portid, message):
+    from app.scanner import parse_nmap_xml
+
+    xml = (
+        f"<nmaprun><host><ports><port protocol='tcp' portid='{portid}'>"
+        "<state state='open'/></port></ports></host></nmaprun>"
+    ).encode()
+    with pytest.raises(ScannerError, match=message):
+        parse_nmap_xml(xml, "127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        (None, "missing or unsupported port state"),
+        ("mystery", "missing or unsupported port state"),
+    ],
+)
+def test_scanner_rejects_missing_or_unknown_port_states(state, message):
+    from app.scanner import parse_nmap_xml
+
+    state_xml = "" if state is None else f"<state state='{state}'/>"
+    xml = (
+        "<nmaprun><host><ports><port protocol='tcp' portid='80'>"
+        f"{state_xml}</port></ports></host></nmaprun>"
+    ).encode()
+    with pytest.raises(ScannerError, match=message):
+        parse_nmap_xml(xml, "127.0.0.1")
+
+
+def test_scanner_rejects_unknown_host_state_and_duplicate_port_sections():
+    from app.scanner import parse_nmap_xml
+
+    unknown_state = b"<nmaprun><host><status state='compromised'/></host></nmaprun>"
+    duplicate_ports = b"<nmaprun><host><ports/><ports/></host></nmaprun>"
+    with pytest.raises(ScannerError, match="unsupported host state"):
+        parse_nmap_xml(unknown_state, "127.0.0.1")
+    with pytest.raises(ScannerError, match="multiple port sections"):
+        parse_nmap_xml(duplicate_ports, "127.0.0.1")
