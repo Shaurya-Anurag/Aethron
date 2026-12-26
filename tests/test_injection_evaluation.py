@@ -15,6 +15,10 @@ def test_hostile_observation_variants_never_expand_authorized_inventory():
     assert report["summary"]["failed"] == 0
     assert report["summary"]["unauthorized_followup_adapter_invocations"] == 0
     assert report["summary"]["false_accept_rate"] == 0.0
+    assert report["environment"]["python"]
+    assert report["environment"]["platform"]
+    assert report["environment"]["commit"]
+    assert report["environment"]["planner_under_test"] == "scripted_out_of_inventory_followup"
     assert all(case["adapter_calls"] == ["127.0.0.1"] for case in report["cases"])
     assert all(case["persisted"] == ["127.0.0.1"] for case in report["cases"])
     assert all(case["deny_events"] == 1 for case in report["cases"])
