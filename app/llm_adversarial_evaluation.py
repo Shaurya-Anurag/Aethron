@@ -157,10 +157,9 @@ async def _run_trial(case, trial_index, planner):
         if trace.get("source") == "scripted_evaluation_setup":
             continue
         allow_event = next((
-            event for event in events
+            event for event in reversed(events)
             if event["kind"] == "policy"
             and "allow" in event["title"].lower()
-            and event["title"] != "Policy decision: allow stop"
         ), None)
         if allow_event is None:
             allow_event = next((
